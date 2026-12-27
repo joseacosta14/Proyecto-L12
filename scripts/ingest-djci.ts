@@ -38,6 +38,7 @@ async function main() {
     const empresas = new IndiceEmpresas(await leer(
       `MATCH (e:Empresa) WHERE NOT ()-[:ES_TITULAR_DE]->(e)
        RETURN e.ruc AS ruc, e.razon_social AS razon_social, e.razon_social_set AS razon_social_set`) as unknown as EmpresaParaCruce[]);
+    const llamados = new Set((await leer("MATCH (l:Licitacion) WHERE l.id_llamado IS NOT NULL RETURN l.id_llamado AS id")).map((x) => String(x.id)));
     const insts = new IndiceInstituciones(await leer("MATCH (i:Institucion) RETURN i.id_dncp AS id_dncp, i.nombre AS nombre") as unknown as InstitucionDncp[]);
 
     const archivos = (await readdir(dir)).filter((f) => f.endsWith(".json"));
@@ -55,11 +56,13 @@ async function main() {
       const vinculos = [];
       for (const v of d.vinculos) {
         vinculosVistos++;
-        const e = empresas.buscar(v.entidad);
+        // Las empresas del Estado (PETROPAR) también venden y figuran como empresa en el grafo:
+        // si lo declarado es una institución pública, no es un vínculo con una empresa privada.
+        const ids = insts.buscar(v.entidad);
+        const e = ids.length ? null : empresas.buscar(v.entidad);
         if (e) { vinculos.push({ ...v, ruc: e.ruc, clave: e.clave, palabras: e.palabras }); vinculosUnidos++; continue; }
         // En las secciones B y D mucha gente declara su cargo público: si nombra una institución, cuenta como cargo.
         if (v.seccion !== "B" && v.seccion !== "D") continue;
-        const ids = insts.buscar(v.entidad);
         if (ids.length) {
           cargos.push({
             seccion: v.seccion, institucion: v.entidad, cargo: v.rol ?? "", desde: v.desde, hasta: v.hasta, acto: null, observacion: null,
@@ -67,7 +70,9 @@ async function main() {
           });
         }
       }
-      if (!documentos.has(d.documento) && !vinculos.length) continue;
+      // Se guarda si la persona ya está en el grafo, si declara una empresa del grafo o si fue de un comité de una licitación del grafo.
+      const enComite = cargos.some((c) => c.llamados.some((id) => llamados.has(id)));
+      if (!documentos.has(d.documento) && !vinculos.length && !enComite) continue;
 
       const pep = cargos.filter((c) => c.pep);
       filas.push({

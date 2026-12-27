@@ -257,4 +257,15 @@ test("D4: cambio de patrón después de asumir, solo con datos de antes", () => 
   // El empleo no cuenta como vínculo de poder.
   const empleo = empresa({ vinculos: [vinculo({ rol: "CAJERO", rol_tipo: "empleo" })], adjudicaciones: nueva.adjudicaciones });
   assert.equal(cambiosD4(fila([pres], [empleo], true), cob).length, 0);
+
+  // Si la institución casi no tiene adjudicaciones antes (año cargado a medias), no se compara.
+  const id = pres.instituciones[0];
+  const meses = (desde: number, hasta: number, n: number) => Object.fromEntries(Array.from({ length: hasta - desde }, (_, i) => {
+    const m = desde + i;
+    return [`${2024 + Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, "0")}`, n];
+  }));
+  const hueco = { ...cob, actividad: { [id]: { ...meses(2, 14, 1), ...meses(14, 26, 20) } } };
+  assert.equal(cambiosD4(fila([pres], [nueva], true), hueco).length, 0);
+  const pareja2 = { ...cob, actividad: { [id]: { ...meses(2, 14, 15), ...meses(14, 26, 20) } } };
+  assert.equal(cambiosD4(fila([pres], [nueva], true), pareja2).length, 1);
 });

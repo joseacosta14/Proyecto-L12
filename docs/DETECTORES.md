@@ -373,12 +373,14 @@ Una empresa vinculada a una autoridad (PEP, con un vínculo de control propio o 
 - Necesita al menos 2 adjudicaciones y 50 millones de Gs después de asumir, y que el ritmo mensual se multiplique por 3 o más (o que antes no ganara nada).
 - **alta:** antes no ganaba y después ganó 3 veces o más, con vínculo propio. **media:** antes no ganaba (vínculo de un familiar o menos adjudicaciones), o el ritmo se triplicó con vínculo propio. **baja:** el ritmo se triplicó con vínculo de un familiar.
 - Solo se evalúan los cargos cuyos 12 meses anteriores están enteros dentro del período con datos (percentiles 0,5 % y 99,5 % de las fechas de adjudicación). Con el OCDS de 2024 a 2026 quedan fuera las autoridades que asumieron antes de 2025, como las municipales de 2021 y las nacionales de 2023: cargar el histórico 2011–2023 amplía el detector.
+- Como un año puede estar cargado a medias, además la propia institución tiene que tener adjudicaciones antes (a cualquier proveedor): si su ritmo mensual en los 12 meses anteriores es menos de la mitad del de después (`minActividadAntes`), faltan datos o es un gasto nuevo, y no se compara.
 
 ### Límites de D2, D4 y D5
 
 - Solo están quienes presentaron la DJCI, obligatoria desde 2023. Los PEP que no la presentaron, o que no declararon un vínculo, no aparecen.
 - El cruce por razón social pierde a las empresas que la persona declaró con otro nombre (nombre de fantasía, sigla) y puede unir a otra con el mismo nombre. Solo se usan nombres que tiene una sola empresa del grafo y que no son genéricos ("GESTION EMPRESARIAL", "SERVICIOS GENERALES").
 - Los familiares no traen nombre ni cédula en el portal: no se puede saber cuál de los hermanos es.
+- Las empresas del Estado que también venden (PETROPAR) figuran como empresa en el grafo. Si lo declarado es una institución pública, cuenta como cargo y no como vínculo con una empresa: si no, el propio personal de PETROPAR quedaba "vinculado" a su proveedor.
 - Declarar un vínculo es cumplir la ley, no una falta. La señal es que la empresa gane donde la persona tiene poder de decisión. Un integrante del comité vinculado a un oferente debería haberse excusado: eso es lo primero que hay que verificar.
 
 ### D3 · Donante adjudicado (pendiente)
@@ -469,6 +471,22 @@ Ajustes hechos al ver los resultados:
 - La primera versión de B8 promediaba los ítems de igual código dentro de una adjudicación y comparaba también los servicios: daba 937 alertas, la mayoría de servicios o códigos genéricos. Ahora solo se suman los ítems de igual precio, se excluyen los servicios y se exige un precio homogéneo (p75 ≤ 3 × p25): quedaron 516.
 - El proveedor de un ítem que es un probable error de carga no queda involucrado en la alerta si hay otros ítems que cuentan.
 - C4 empezó con un umbral de afinidad del 5 % y daba 11 alertas. Algunas eran saltos razonables, como de seguros a servicios de salud. Con el 3 % quedaron 9.
+
+## Corrida de las declaraciones (2026-12-27, Fase 7)
+
+Se bajaron las 34.624 DJCI del portal de la Contraloría (unas 2 h, sin fallas; 8 archivos inválidos). La carga (`npm run ingest:djci`) tarda unos 3 a 5 min: de 22.730 vínculos con empresas privadas, 1.447 se unieron a una empresa del grafo, y quedaron 1.361 declaraciones de 1.118 personas, 85 de ellas PEP, con 1.109 cargos y 144 participaciones en comités de licitaciones del grafo. La base estaba a medio cargar: 2010–2015 y 2024–2026 completos, 2016–2023 casi vacíos.
+
+| Detector | Alertas | Alta | Media | Baja | Notas |
+|---|---|---|---|---|---|
+| D2 | 22 | 0 | 8 | 14 | Concejales proveedores (como personas físicas o con su SRL) de otras municipalidades durante el mandato; un viceministro de Salud declarado asesor de un laboratorio que ganó 38 adjudicaciones en el ministerio; un miembro del consejo de Itaipú apoderado de una empresa que ganó en la Presidencia |
+| D4 | 0 | 0 | 0 | 0 | De los cargos de PEP con empresas, 60 de 99 empezaron en 2021 o 2023, dentro del hueco de datos, y los de 2026 todavía no tienen 6 meses después: queda para cuando se carguen esos años |
+| D5 | 77 | 0 | 6 | 71 | Familiares directivos o empleados de proveedores de la institución donde trabaja el funcionario (Scavone en Salud, Data Systems en el Ministerio Público, Electropar en el MOPC) |
+
+Ajustes hechos al ver los resultados:
+- Las declaraciones de quienes integraron un comité se descartaban si la persona no estaba ya en el grafo: no entraba ningún comité. Ahora se guardan si citan una licitación del grafo (144). Ninguno de ellos declara un vínculo con un oferente, así que el caso "comité" sigue sin alertas.
+- Las dos alertas altas de D5 eran directivos de PETROPAR "vinculados" a PETROPAR, que figura como proveedor: ver los límites. Sin ellas no quedan altas.
+- D4 medía el período con datos como un solo intervalo y no veía el hueco de 2016–2023: ahora exige que la institución tenga actividad antes.
+- Los nombres de una sola palabra distintiva ("AUTOMOTOR", "JOBS", "CONDOR SACI") son la mayoría de las bajas: el nivel ya baja por eso y los motivos lo avisan.
 
 ## Pendiente
 

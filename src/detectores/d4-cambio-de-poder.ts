@@ -12,6 +12,10 @@
  * afirmar. Con el OCDS de 2024 a 2026 eso deja afuera a las autoridades que
  * asumieron antes de 2025 (por ejemplo, las municipales de 2021 y las
  * nacionales de 2023); cargar el histórico 2011–2023 amplía el detector.
+ * Como los años pueden estar cargados a medias, además se exige que la propia
+ * institución tenga adjudicaciones antes: si su ritmo mensual antes es menor que
+ * `minActividadAntes` veces el de después, faltan datos (o es un gasto nuevo) y
+ * no se compara.
  *
  * Niveles:
  * - alta: no ganaba nada antes y después ganó al menos `minAdjudicacionesAlta`
@@ -39,6 +43,8 @@ export interface ParametrosD4 {
   minAdjudicacionesAlta: number;
   /** Monto mínimo adjudicado después de asumir, en guaraníes. */
   montoMinimoDespues: number;
+  /** Ritmo mínimo de adjudicaciones de la institución antes, como parte del de después. */
+  minActividadAntes: number;
 }
 
 export const PARAMETROS_D4: ParametrosD4 = {
@@ -48,9 +54,23 @@ export const PARAMETROS_D4: ParametrosD4 = {
   minAdjudicacionesDespues: 2,
   minAdjudicacionesAlta: 3,
   montoMinimoDespues: 50_000_000,
+  minActividadAntes: 0.5,
 };
 
-export interface Cobertura { desde: string; hasta: string }
+export interface Cobertura {
+  desde: string;
+  hasta: string;
+  /** Adjudicaciones de cada institución (id_dncp) por mes ("2024-03"), a cualquier proveedor. */
+  actividad?: Record<string, Record<string, number>>;
+}
+
+/** Adjudicaciones de las instituciones en los meses de `desde` (incluido) a `hasta` (excluido). */
+export function actividadEntre(cob: Cobertura, ids: string[], desde: string, hasta: string): number {
+  const d = desde.slice(0, 7), h = hasta.slice(0, 7);
+  let n = 0;
+  for (const id of ids) for (const [mes, c] of Object.entries(cob.actividad?.[id] ?? {})) if (mes >= d && mes < h) n += c;
+  return n;
+}
 
 /** Suma meses a una fecha ISO (día 1 del mes resultante si cae fuera). */
 export function sumarMeses(fecha: string, meses: number): string {
@@ -93,6 +113,11 @@ export function cambiosD4(f: FilaDeclarante, cob: Cobertura, p: ParametrosD4 = P
     if (cob.hasta < despuesHasta) despuesHasta = cob.hasta;
     const mesesDespues = mesesEntreFechas(inicio, despuesHasta);
     if (mesesDespues < p.mesesMinimosDespues) continue;
+    if (cob.actividad) {
+      const instAntes = actividadEntre(cob, c.instituciones, antesDesde, inicio) / p.mesesVentana;
+      const instDespues = actividadEntre(cob, c.instituciones, inicio, sumarMeses(despuesHasta, 1)) / mesesDespues;
+      if (instAntes < p.minActividadAntes * instDespues) continue;
+    }
 
     for (const e of f.empresas) {
       const control = e.vinculos.filter((v) => esControl(v.rol_tipo));
@@ -160,6 +185,13 @@ WITH percentileDisc(a.fecha_adjudicacion.epochMillis, 0.005) AS d, percentileDis
 RETURN toString(date(datetime({epochMillis: d}))) AS desde, toString(date(datetime({epochMillis: h}))) AS hasta
 `;
 
+const QUERY_ACTIVIDAD = `
+MATCH (i:Institucion)-[:CONVOCA]->(:Licitacion)-[:TIENE_ADJUDICACION]->(a:Adjudicacion)
+WHERE a.fecha_adjudicacion IS NOT NULL AND NOT coalesce(a.estado, '') IN $canceladas
+WITH i.id_dncp AS id, substring(toString(a.fecha_adjudicacion), 0, 7) AS mes, count(*) AS n
+RETURN id, collect([mes, n]) AS meses
+`;
+
 export const detectorD4: Detector<ParametrosD4> = {
   id: "D4",
   nombre: "Cambio de poder",
@@ -168,6 +200,8 @@ export const detectorD4: Detector<ParametrosD4> = {
   async ejecutar(session: Session, p: ParametrosD4) {
     const [c] = (await session.run(QUERY_COBERTURA)).records.map((r) => r.toObject() as Cobertura);
     if (!c?.desde) return [];
+    const act = await session.run(QUERY_ACTIVIDAD, { canceladas: ADJUDICACION_CANCELADA });
+    c.actividad = Object.fromEntries(act.records.map((r) => [String(r.get("id")), Object.fromEntries(r.get("meses") as [string, number][])]));
     const r = await session.run(QUERY_DECLARANTES, { pep: true, canceladas: ADJUDICACION_CANCELADA });
     return r.records.flatMap((x) => alertasD4(x.toObject() as FilaDeclarante, c, p));
   },
