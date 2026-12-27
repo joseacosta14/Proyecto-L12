@@ -1,0 +1,124 @@
+/**
+ * Filas planas que se cargan al grafo. Son independientes de OCDS:
+ * cualquier otra fuente (SFP, TSJE, etc.) puede producir las mismas filas.
+ */
+
+export interface InstitucionRow {
+  id_dncp: string;
+  nombre: string | null;
+  nivel_entidad: string | null;
+  tipo_entidad: string | null;
+  ruc: string | null;
+}
+
+export interface EmpresaRow {
+  ruc: string;
+  razon_social: string | null;
+  razon_social_normalizada: string;
+  tipo_persona: "fisica" | "juridica" | "consorcio" | "extranjera" | "desconocido";
+  tipo_entidad: string | null; // S.A., S.R.L., Persona Física…
+  pais: string | null;
+  departamento: string | null;
+  ciudad: string | null;
+  contacto_nombre: string | null; // sin documento: pista, no vínculo confirmado
+  escala: string | null;
+}
+
+export interface PersonaTitularRow {
+  documento: string;
+  nombre_normalizado: string;
+  ruc: string;
+}
+
+export interface DireccionRow {
+  hash_direccion: string;
+  texto_original: string;
+  texto_normalizado: string;
+  ciudad: string | null;
+  departamento: string | null;
+  ruc: string;
+}
+
+export interface ContactoRow {
+  tipo: "telefono" | "email";
+  valor: string;
+  ruc: string;
+}
+
+export interface LicitacionRow {
+  ocid: string;
+  id_llamado: string | null;
+  titulo: string | null;
+  estado: string | null;
+  monto_estimado: number | null;
+  moneda: string | null;
+  fecha_publicacion: string | null;
+  modalidad: string | null;
+  metodo: string | null; // open | limited | direct | selective
+  categoria: string | null;
+  criterio_adjudicacion: string | null;
+  duracion_ofertas_dias: number | null;
+  fecha_fin_ofertas: string | null;
+  numero_oferentes: number | null;
+  n_protestas: number;
+  n_contratos: number;
+  monto_contratado: number | null;
+  n_enmiendas: number;
+  monto_enmiendas: number | null;
+  url: string | null;
+  institucion_id: string | null;
+}
+
+export interface OfertaRow {
+  ocid: string;
+  ruc: string;
+  monto_ofertado: number | null;
+  moneda: string | null;
+}
+
+export interface AdjudicacionRow {
+  id_adjudicacion: string; // ocid/award.id
+  id_original: string;
+  ocid: string;
+  fecha_adjudicacion: string | null;
+  monto_adjudicado: number | null;
+  moneda: string | null;
+  estado: string | null;
+}
+
+export interface AdjudicadoRow {
+  id_adjudicacion: string;
+  ruc: string;
+  monto: number | null;
+}
+
+export interface GraphBatch {
+  instituciones: InstitucionRow[];
+  empresas: EmpresaRow[];
+  titulares: PersonaTitularRow[];
+  direcciones: DireccionRow[];
+  contactos: ContactoRow[];
+  licitaciones: LicitacionRow[];
+  ofertas: OfertaRow[];
+  adjudicaciones: AdjudicacionRow[];
+  adjudicados: AdjudicadoRow[];
+}
+
+export function emptyBatch(): GraphBatch {
+  return {
+    instituciones: [], empresas: [], titulares: [], direcciones: [], contactos: [],
+    licitaciones: [], ofertas: [], adjudicaciones: [], adjudicados: [],
+  };
+}
+
+/** Une varios lotes en uno (concatenación simple; MERGE resuelve los repetidos). */
+export function mergeBatches(target: GraphBatch, src: GraphBatch): GraphBatch {
+  for (const k of Object.keys(target) as (keyof GraphBatch)[]) {
+    (target[k] as unknown[]).push(...(src[k] as unknown[]));
+  }
+  return target;
+}
+
+export function batchSize(b: GraphBatch): number {
+  return Object.values(b).reduce((n, arr) => n + arr.length, 0);
+}

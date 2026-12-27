@@ -1,0 +1,68 @@
+# Notas sobre los datos OCDS de la DNCP
+
+Fuente: [OCP Data Registry, publicación 63](https://data.open-contracting.org/en/publication/63), copia mensual de la API v3 de la DNCP (`https://contrataciones.gov.py/datos/api/v3/doc/`). Licencia CC BY 4.0: hay que citar la fuente y la fecha de extracción.
+
+- Formato: un *compiled release* OCDS por línea (`.jsonl.gz`), un archivo por año (2011–2026) y uno completo.
+- Muestra analizada: `2026.jsonl.gz` (102 MB, 5.382 procesos, extraído el 2026-08-20).
+- `contrataciones.gov.py` no responde desde la máquina de desarrollo; por eso se usa esta copia.
+
+## Particularidades que el ETL debe manejar
+
+- **Los montos y los booleanos vienen como texto** (`"amount": "83483325"`, `"hasEnquiries": "False"`). En las enmiendas el monto a veces es numérico. Hay que convertir todo de forma explícita.
+- **IDs de parte:** `PY-RUC-80000519-8`. `identifier.id` = `80000519-8` (RUC con dígito verificador). Unas 74 partes no traen esquema (extranjeras o casos raros).
+- **Persona física:** cerca del 28 % de los oferentes y proveedores son personas físicas, y su RUC base es su **número de cédula**. Este es el puente para cruzar con las nóminas de la SFP y con el TSJE, por documento y no por nombre.
+- **Quién ofertó:** está en `tender.tenderers` (3.957 procesos, coincide con `numberOfTenderers`). `bids.details` solo aparece en 457 procesos y casi siempre sin montos (`value` en apenas 6 ofertas), así que **los montos ofertados por empresa casi nunca están disponibles**.
+- **Adjudicaciones por lote:** 28.667 awards en 3.605 procesos. Cada una tiene `suppliers`, `value` y `date`.
+- **Contratos:** `implementation` incluye las transacciones (pagos). Hay 3.474 enmiendas, con tipo en `description` (por ejemplo "Ampliación de Monto") y monto en `amendsAmount`.
+- **Protestas:** 588 procesos con `complaints`, con eventos (escrito, resolución) y fechas.
+- **Modalidad:** usar `tender.procurementMethodDetails` (texto en español: "Menor cuantía nacional", "Contratación Directa", "Contratación por Excepción", etc.). Hay variantes con espacios extra o tabulaciones: normalizar.
+- **Plazos:** `tenderPeriod.durationInDays` ya viene calculado (sirve para el detector B1).
+- **Presupuesto:** `planning.budget.budgetBreakdown[].classifications` trae el código presupuestario completo (nivel, entidad, programa, objeto de gasto) y permite cruzar con Hacienda.
+
+## Cobertura de campos de oferentes y proveedores (12.804 partes)
+
+| Campo | Cobertura | Uso |
+|---|---|---|
+| `address.streetAddress` | 100 % | `:Direccion` (detector A1) |
+| `contactPoint.email` | 100 % | `:Contacto` email |
+| `contactPoint.telephone` | 75 % | `:Contacto` teléfono |
+| `contactPoint.name` | 96 % | Persona de contacto; en el 20 % de los casos es la misma razón social |
+| `details.legalEntityTypeDetail` | 100 % | S.A., S.R.L., Persona Física, Consorcio… |
+| `details.categories` | 91 % | Rubros del proveedor (detector C4) |
+
+## Limitaciones para el modelo de `:Persona`
+
+- **No hay representantes legales ni socios con cédula** en el OCDS. `contactPoint.name` es solo un nombre, sin documento: sirve como pista, nunca como vínculo confirmado.
+- Las personas confirmadas (con documento) salen de: proveedores persona física (RUC = cédula), y en el futuro de la SFP, el TSJE, la Contraloría y el registro de proveedores de la DNCP.
+- Los consorcios (356) agrupan empresas: hay que ver si el OCDS informa sus miembros.
+
+## Decisiones del ETL (Fase 2)
+
+- **Clave de adjudicación:** `ocid/award.id`. Los ids de award no son únicos entre procesos (`1230-2024-1` aparece en varios). El id original se guarda en `id_original`.
+- **Oferentes fuera de `parties`:** unas 1.660 referencias en `tender.tenderers` y `awards.suppliers` no tienen su parte en el mismo registro. Se crea la empresa con RUC y nombre (`tipo_persona = 'desconocido'`). Sus datos se completan cuando aparece en otro registro, porque la carga usa `coalesce` y nunca pisa un dato bueno con uno vacío.
+- **Quién ofertó** = `tender.tenderers` ∪ `bids.details[].tenderers` ∪ adjudicados.
+- **Monto en `ADJUDICADA_EN`:** solo cuando la adjudicación tiene un único proveedor. Si son varios, no se conoce el reparto.
+- **Agrupaciones:** `tipo_persona = 'consorcio'` incluye consorcios y coaseguros (detectados por nombre, aunque la DNCP los clasifique como S.A.). **Comparten email y dirección con sus miembros de forma legítima**: en la carga de 2026, 51 de los 88 pares de oferentes vinculados en una misma licitación involucran una agrupación. Los detectores deben separarlos.
+- **Contactos genéricos:** direcciones vacías o genéricas ("No aplica", "S/D", "Asunción") no crean nodo `:Direccion`. Los teléfonos con dígitos repetidos o de largo imposible se descartan.
+- **`contactPoint.name`** se guarda como `Empresa.contacto_nombre` (pista), **no** como `:Persona`, porque no tiene documento.
+- **`:Persona`** solo se crea con documento: hoy, los titulares de RUC de persona física (`ES_TITULAR_DE`).
+
+## Limitaciones conocidas
+
+- **Ciudad como código:** el 5 % de las empresas trae `locality = "1000"` (código) en lugar del nombre. Como el hash de la dirección incluye la ciudad, la misma dirección con "1000" y con "Asunción" genera dos nodos distintos (falso negativo). Pendiente: tabla de códigos de localidad.
+- **38 empresas sin oferta:** aparecen en `parties` con rol `tenderer`/`supplier` pero no en `tender.tenderers` ni en los awards del mismo registro.
+- **63 licitaciones sin monto estimado.**
+
+## Carga de 2026 (verificada)
+
+| Elemento | Cantidad |
+|---|---|
+| Licitaciones | 5.382 |
+| Instituciones | 402 |
+| Empresas | 3.125 (1.360 jurídicas, 1.156 personas físicas, 336 agrupaciones, 50 extranjeras, 223 sin tipo) |
+| Personas (titulares por cédula) | 1.153 |
+| Direcciones / Contactos | 2.833 / 4.534 |
+| Adjudicaciones | 28.667 |
+| Relaciones `OFERTO_EN` | 14.598 |
+
+La carga de 2026 tarda unos 15 s y es idempotente: dos corridas seguidas dan conteos idénticos.

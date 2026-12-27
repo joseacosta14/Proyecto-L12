@@ -1,0 +1,99 @@
+# Hoja de ruta: Motor de Grafos para Auditoría de Contrataciones (DNCP)
+
+## Principio rector
+
+El sistema **no declara fraude**. Calcula **señales de riesgo** (red flags) verificables, cada una con la evidencia que la explica, para que un auditor, periodista o fiscal decida qué investigar.
+
+- Cada alerta debe incluir: el patrón detectado, los datos que lo activan, la fuente de cada dato y la fecha de extracción.
+- El puntaje de riesgo de una licitación es una **suma explicable** de indicadores, no una caja negra.
+- Las coincidencias de nombres de personas (homónimos, apellidos comunes) nunca son evidencia por sí solas: solo cuenta la coincidencia por número de documento o por varias señales a la vez.
+- Los datos personales (cédulas, nóminas, declaraciones) se tratan con cuidado: no se publican en bruto y solo se usan para el cruce.
+
+## Fuentes de datos públicas
+
+Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y formato
+
+| # | Fuente | Qué aporta | Uso principal | Estado |
+|---|---|---|---|---|
+| 1 | **DNCP – OCDS** (vía OCP Data Registry) | Llamados, ofertas, adjudicaciones, contratos, enmiendas, partes | Núcleo del grafo | ✅ 2026 |
+| 2 | **DNCP – Proveedores (SIPE)** | Registro de proveedores, posiblemente representantes y socios | `:Persona`-`:Empresa` | ❓ |
+| 3 | **DNCP – Sanciones** | Proveedores inhabilitados o amonestados | Adjudicación a sancionados | ❓ |
+| 4 | **DNCP – Protestas y reclamos** | Impugnaciones de llamados | Señal de proceso disputado | ❓ |
+| 5 | **SET – Listado de RUC** | RUC, DV y razón social oficiales | Normalizar y deduplicar empresas | ❓ |
+| 6 | **SFP – Nómina de funcionarios** | Funcionarios por institución, cargo y salario | Conflicto de interés (funcionario = proveedor) | ❓ |
+| 7 | **Contraloría – Declaraciones juradas** | Bienes y participaciones societarias de funcionarios | Vínculos funcionario-empresa | ❓ |
+| 8 | **TSJE – Autoridades electas y candidatos** | Personas expuestas políticamente (PEP) | Influencia política | ❓ |
+| 9 | **TSJE – Financiamiento político** | Aportantes a campañas y partidos | Donante que luego gana contratos | ❓ |
+| 10 | **Ministerio de Hacienda – Ejecución presupuestaria y pagos** | Pagos efectivos a proveedores | Pagado vs adjudicado | ❓ |
+| 11 | **Gaceta Oficial / designaciones** | Nombramientos de autoridades | Fechas de poder vs fechas de adjudicación | ❓ |
+
+> Al crear este documento (2026-12) no se pudo conectar con `contrataciones.gov.py` desde la máquina de desarrollo (timeout). Hay que revisar la conectividad antes de la Fase 2.
+
+## Modelo de grafo ampliado (además de claude.md)
+
+- `(:Contrato)` con `(:Licitacion)-[:GENERA_CONTRATO]->(:Contrato)` y `(:Contrato)-[:TIENE_ENMIENDA]->(:Enmienda {fecha, monto_nuevo})`
+- `(:Persona)-[:TRABAJA_EN {cargo, desde, hasta}]->(:Institucion)` (SFP)
+- `(:Persona)-[:CARGO_ELECTIVO {cargo, partido, periodo}]->(:Organo)` (TSJE)
+- `(:Persona|Empresa)-[:APORTO_A {monto, fecha}]->(:Partido|Candidatura)` (TSJE)
+- `(:Persona)-[:DECLARA_PARTICIPACION]->(:Empresa)` (Contraloría)
+- `(:Empresa)-[:SANCIONADA {tipo, desde, hasta}]->(:Sancion)` (DNCP)
+- `(:Pago)` vinculado a `:Contrato` (Hacienda)
+- Cada nodo y cada relación llevan `fuente` y `fecha_extraccion` para trazabilidad.
+
+## Catálogo de detectores (red flags)
+
+### A. Competencia y colusión
+| ID | Indicador | Lógica |
+|---|---|---|
+| A1 | Falsa competencia | Oferentes distintos que comparten `:Direccion`, `:Contacto` o `:Persona` en la misma licitación |
+| A2 | Oferente único recurrente | ≥3 licitaciones ganadas en una institución sin competencia |
+| A3 | Rotación de ganadores | El mismo grupo de empresas se presenta junto y se turna para ganar |
+| A4 | Ofertas de cobertura | Perdedores que siempre ofertan un % fijo sobre el ganador, o nunca ganan |
+| A5 | Nodos puente | `:Persona`/`:Contacto` vinculados a >3 empresas (centralidad, GDS) |
+| A6 | Comunidades cerradas | Clústeres de empresas detectados con Louvain/WCC (GDS) que compiten solo entre sí |
+
+### B. Proceso y precio
+| ID | Indicador | Lógica |
+|---|---|---|
+| B1 | Plazo de ofertas corto | Período de presentación muy por debajo de la mediana de su modalidad |
+| B2 | Abuso de excepciones | Proporción alta de contratación directa o por vía de excepción en una institución |
+| B3 | Fraccionamiento | Varios llamados del mismo objeto, institución y período, cada uno justo bajo el umbral de una modalidad |
+| B4 | Sobreprecio | Monto adjudicado muy por encima del estimado o de la mediana del mismo ítem |
+| B5 | Enmiendas infladas | Aumentos de monto o plazo después de la adjudicación |
+| B6 | Pico de fin de año | Concentración inusual de adjudicaciones en diciembre |
+| B7 | Proceso impugnado | Protestas o reclamos registrados |
+
+### C. Proveedor
+| ID | Indicador | Lógica |
+|---|---|---|
+| C1 | Empresa recién creada | Constituida poco antes de ganar un contrato grande |
+| C2 | Concentración | Un proveedor capta una parte desproporcionada del gasto de una institución |
+| C3 | Proveedor sancionado | Adjudicado estando inhabilitado |
+| C4 | Fuera de rubro | Gana en rubros sin relación con su historial |
+
+### D. Influencia política y conflicto de interés
+| ID | Indicador | Lógica |
+|---|---|---|
+| D1 | Funcionario proveedor | El representante o socio de la empresa figura en la nómina de la institución que contrata (cruce por cédula) |
+| D2 | PEP vinculado | Empresa vinculada a una autoridad electa o designada |
+| D3 | Donante adjudicado | Aportante de campaña cuya empresa gana contratos de autoridades del partido o candidato |
+| D4 | Cambio de poder | El patrón de adjudicaciones de un proveedor cambia cuando asume una autoridad vinculada |
+| D5 | Declaración jurada | Funcionario que declara participación en una empresa que contrata con el Estado |
+
+### Puntaje
+`riesgo(licitacion) = Σ peso_i × indicador_i`. Los pesos se calibran contra casos públicos conocidos (sanciones de la DNCP, causas judiciales) y se documenta cada ajuste.
+
+## Fases
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 1 | Infraestructura: Neo4j + APOC + GDS, esquema e índices | ✅ |
+| 2 | ETL OCDS: parser, normalización, carga idempotente, descarga masiva histórica | ✅ 2026 cargado; falta el histórico 2011–2025 |
+| 3 | Detectores A1, A2, A5 (los de claude.md) | 🔜 |
+| 4 | API REST y visor Cytoscape.js | |
+| 5 | Detectores B (proceso y precio), C1 a C3 | |
+| 6 | Fuentes SET, SFP y sanciones; detectores D1 y C3 | |
+| 7 | Fuentes TSJE y Contraloría; detectores D2 a D5 | |
+| 8 | GDS: comunidades, centralidad, rotación (A3, A4, A6) | |
+| 9 | Puntaje de riesgo explicable, calibración y reportes por licitación | |
+| 10 | Generalización del core para otros dominios (AML) | |

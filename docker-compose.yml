@@ -1,0 +1,30 @@
+services:
+  neo4j:
+    image: neo4j:5.26-community
+    container_name: motor-grafos-neo4j
+    restart: unless-stopped
+    ports:
+      # Puertos del host configurables: por defecto 7475/7688 para no chocar
+      # con un Neo4j instalado en el sistema (que usa 7474/7687).
+      - "127.0.0.1:${NEO4J_HTTP_PORT:-7475}:7474" # Navegador web de Neo4j
+      - "127.0.0.1:${NEO4J_BOLT_PORT:-7688}:7687" # Protocolo Bolt (driver)
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-cambia-esta-clave}
+      NEO4J_PLUGINS: '["apoc", "graph-data-science"]'
+      NEO4J_dbms_security_procedures_unrestricted: apoc.*,gds.*
+      NEO4J_dbms_security_procedures_allowlist: apoc.*,gds.*
+      NEO4J_apoc_import_file_enabled: "true"
+      # Memoria pensada para una máquina de ~22 GB; ajustar según el volumen.
+      NEO4J_server_memory_heap_initial__size: 2G
+      NEO4J_server_memory_heap_max__size: 4G
+      NEO4J_server_memory_pagecache_size: 4G
+    volumes:
+      - ./data/neo4j/data:/data
+      - ./data/neo4j/logs:/logs
+      - ./data/neo4j/import:/import
+      - ./data/neo4j/plugins:/plugins
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20

@@ -1,0 +1,70 @@
+/**
+ * Ingesta de datos OCDS de la DNCP al grafo.
+ *
+ *   npm run ingest -- data/raw/ocp-63/2026.jsonl.gz [--limit 1000] [--lote 200]
+ *
+ * Es idempotente: correrlo dos veces sobre el mismo archivo no duplica nada.
+ */
+import { basename } from "node:path";
+import { closeDriver, getDriver } from "../src/db/driver.js";
+import { loadBatch } from "../src/etl/loader.js";
+import { mapRelease } from "../src/etl/ocds/mapper.js";
+import { readReleases } from "../src/etl/ocds/reader.js";
+import { batchSize, emptyBatch, mergeBatches } from "../src/etl/ocds/types.js";
+
+function arg(name: string, def?: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > -1 ? process.argv[i + 1] : def;
+}
+
+async function main() {
+  const file = process.argv.slice(2).find((a, i, all) => !a.startsWith("--") && !all[i - 1]?.startsWith("--"));
+  if (!file) {
+    console.error("Uso: npm run ingest -- <archivo.jsonl.gz|.json> [--limit N] [--lote N] [--fuente texto]");
+    process.exit(2);
+  }
+  const limit = Number(arg("limit", "0"));
+  const porLote = Number(arg("lote", "200"));
+  const meta = {
+    fuente: arg("fuente", `DNCP OCDS v3 (OCP Data Registry pub. 63) · ${basename(file)}`)!,
+    fecha_carga: new Date().toISOString(),
+  };
+
+  const driver = getDriver();
+  await driver.verifyConnectivity();
+
+  const t0 = Date.now();
+  let registros = 0, lotes = 0, filas = 0;
+  let batch = emptyBatch();
+  let enLote = 0;
+
+  const flush = async () => {
+    if (!enLote) return;
+    await loadBatch(driver, batch, meta);
+    filas += batchSize(batch);
+    lotes++;
+    batch = emptyBatch();
+    enLote = 0;
+    const seg = (Date.now() - t0) / 1000;
+    process.stdout.write(`\r${registros} registros · ${lotes} lotes · ${(registros / seg).toFixed(0)} reg/s   `);
+  };
+
+  try {
+    for await (const release of readReleases(file)) {
+      mergeBatches(batch, mapRelease(release));
+      registros++;
+      enLote++;
+      if (enLote >= porLote) await flush();
+      if (limit && registros >= limit) break;
+    }
+    await flush();
+    console.log(`\nListo: ${registros} registros, ${filas} filas en ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
+  } finally {
+    await closeDriver();
+  }
+}
+
+main().catch((err) => {
+  console.error("\nError en la ingesta:", err);
+  process.exit(1);
+});
