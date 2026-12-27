@@ -119,8 +119,11 @@ export function alertaA1(f: FilaA1, p: ParametrosA1 = PARAMETROS_A1): Alerta {
       .join("; ");
     const extras: string[] = [];
     if (par.co_ofertas >= 2) extras.push(`ofertaron juntas en ${par.co_ofertas} licitaciones`);
-    const ganadora = par.a.adjudicada ? par.a : par.b.adjudicada ? par.b : null;
-    if (ganadora) extras.push(`${ganadora.razon_social ?? ganadora.ruc} fue adjudicada`);
+    if (par.a.adjudicada && par.b.adjudicada) extras.push("las dos fueron adjudicadas");
+    else {
+      const ganadora = par.a.adjudicada ? par.a : par.b.adjudicada ? par.b : null;
+      if (ganadora) extras.push(`${ganadora.razon_social ?? ganadora.ruc} fue adjudicada`);
+    }
     motivos.push(
       `${par.a.razon_social ?? par.a.ruc} y ${par.b.razon_social ?? par.b.ruc} comparten ${lista}` +
         (extras.length ? `; ${extras.join("; ")}` : "") + ".",

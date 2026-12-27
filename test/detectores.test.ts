@@ -32,6 +32,13 @@ test("A1: contacto poco común en un par aislado → media, aunque uno haya gana
   assert.deepEqual(a.fuentes, ["DNCP OCDS · 2026.jsonl.gz"]);
 });
 
+test("A1: si las dos empresas del par ganaron, el motivo lo dice", () => {
+  const ambos = par({ b: { ruc: "80000002-2", razon_social: "BETA SRL", tipo_persona: "juridica", adjudicada: true } });
+  const m = alertaA1(filaA1([ambos])).motivos.join(" ");
+  assert.ok(m.includes("las dos fueron adjudicadas"));
+  assert.ok(!m.includes("ALFA SA fue adjudicada"));
+});
+
 test("A1: el par se repite en varias licitaciones → alta", () => {
   assert.equal(alertaA1(filaA1([par({ co_ofertas: 3 })])).nivel, "alta");
 });
