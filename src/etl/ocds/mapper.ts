@@ -175,14 +175,31 @@ export function mapRelease(r: OcdsRelease): GraphBatch {
   let montoContratado: number | null = null;
   let nContratos = 0, nEnmiendas = 0;
   let montoEnmiendas: number | null = null;
+  // Mayor ampliación de un contrato respecto de su propio monto: el total de la licitación
+  // puede diluir un contrato muy ampliado entre otros que no lo fueron.
+  let maxAmpliacion: number | null = null;
   for (const c of r.contracts ?? []) {
     const v = parseAmount(c.value?.amount);
     if (c.awardID || v !== null) nContratos++;
     if (v !== null) montoContratado = (montoContratado ?? 0) + v;
+    let enContrato: number | null = null;
     for (const am of c.amendments ?? []) {
       nEnmiendas++;
       const x = parseAmount(am.amendsAmount?.amount);
-      if (x !== null) montoEnmiendas = (montoEnmiendas ?? 0) + x;
+      if (x !== null) {
+        montoEnmiendas = (montoEnmiendas ?? 0) + x;
+        enContrato = (enContrato ?? 0) + x;
+      }
+    }
+    if (enContrato !== null && v) maxAmpliacion = Math.max(maxAmpliacion ?? 0, enContrato / v);
+  }
+
+  // Protestas: quién protestó (rol "claimant" de cada protesta).
+  const protestantes = new Set<string>();
+  for (const c of r.complaints ?? []) {
+    for (const i of c.intervenients ?? []) {
+      const nombre = typeof i?.name === "string" ? i.name.trim() : "";
+      if (nombre && (i.roles ?? []).includes("claimant")) protestantes.add(nombre);
     }
   }
 
@@ -204,10 +221,12 @@ export function mapRelease(r: OcdsRelease): GraphBatch {
     fecha_fin_ofertas: parseDate(t.tenderPeriod?.endDate),
     numero_oferentes: parseIntOrNull(t.numberOfTenderers) ?? (oferentes.size || null),
     n_protestas: Array.isArray(r.complaints) ? r.complaints.length : 0,
+    protestantes: [...protestantes].sort(),
     n_contratos: nContratos,
     monto_contratado: montoContratado,
     n_enmiendas: nEnmiendas,
     monto_enmiendas: montoEnmiendas,
+    max_ampliacion_contrato: maxAmpliacion,
     url,
     institucion_id: institucionId,
   });

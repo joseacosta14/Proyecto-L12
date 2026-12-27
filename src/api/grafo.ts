@@ -94,7 +94,8 @@ export function armarSubgrafo(nodos: NodoNeo4j[], relaciones: RelacionNeo4j[]): 
 
 /**
  * Licitaciones que cita la evidencia de una alerta, para dibujarlas en su subgrafo.
- * A1 cita una licitación, A2 la lista de licitaciones sin competencia y A5 ejemplos de co-ofertas.
+ * Los detectores sobre una licitación la citan en `licitacion`; los que abarcan varias
+ * (A2, B2, B3, B6, C1, C2) las listan en `licitaciones`, y A5 da ejemplos de co-ofertas.
  */
 export function ocidsDeEvidencia(evidencia: Record<string, unknown>, max = 25): string[] {
   const out = new Set<string>();

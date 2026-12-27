@@ -2,7 +2,7 @@
 
 Una alerta **no es una acusación**. Indica que un patrón aparece en los datos, con la evidencia que lo activa y los motivos de su nivel, para que una persona decida si vale la pena investigarlo. Toda alerta debe poder explicarse leyendo sus `motivos` y su `evidencia`.
 
-Código: `src/detectores/`. Cada detector tiene una consulta Cypher que extrae los datos y una función pura (`alertaA1`, `alertaA2`, `alertaA5`) que asigna el nivel y escribe los motivos. Las funciones puras son las que se prueban en `test/detectores.test.ts`. Los umbrales son parámetros (`PARAMETROS_A1`, etc.) y cualquier cambio debe quedar anotado aquí.
+Código: `src/detectores/`. Cada detector tiene una consulta Cypher que extrae los datos y una función pura (`alertaA1`, `alertasB2`, `gruposFraccionamiento`…) que asigna el nivel y escribe los motivos. Las funciones puras son las que se prueban en `test/detectores.test.ts` y `test/detectores-bc.test.ts`. Los umbrales son parámetros (`PARAMETROS_A1`, etc.) y cualquier cambio debe quedar anotado aquí.
 
 ## Reglas comunes
 
@@ -60,6 +60,141 @@ La evidencia trae la lista de licitaciones con sus montos, los años, cuántas v
 
 La evidencia lista las empresas, cuántas licitaciones ganó cada una y hasta 10 licitaciones en las que coincidieron.
 
+## Topes de las modalidades (B3, C1)
+
+Los topes se expresan en jornales mínimos (`src/detectores/umbrales.ts`): Contratación directa 2.000, Menor cuantía nacional 5.000 y Concurso de ofertas 10.000. El jornal es el salario mínimo mensual dividido por 26, vigente desde julio de cada año (88.051 Gs desde 2021-07, 98.089 desde 2022-07, 103.091 desde 2023-07, 107.627 desde 2024-07 y 111.502 desde 2025-07).
+
+Se verificaron contra los datos: el estimado más alto de Contratación directa en 2023–2024 es 206.175.022 Gs, justo bajo el tope de 206.182.000, y solo 34 de 18.279 llamados de estas modalidades superan el tope calculado (casi todos son errores de carga evidentes). Hay que revisar la tabla cada julio.
+
+## B1 · Plazo de ofertas corto
+
+**Sujeto:** la licitación.
+
+**Patrón:** entre la publicación y el cierre de ofertas pasaron **la mitad o menos** (`fraccionMediana`) de los días que es mediana en su modalidad. Solo licitaciones desde 2024 (`desde`) y modalidades con 30 o más licitaciones. Se excluyen la contratación por excepción y la locación de inmuebles.
+
+El plazo se calcula con las fechas. No se usa `tenderPeriod.durationInDays` de la DNCP: en unas 900 licitaciones públicas dice 1 día cuando entre la publicación y el cierre pasaron semanas. Los plazos de 0 días o negativos (21 casos) son errores de carga y se ignoran.
+
+| Nivel | Regla |
+|---|---|
+| alta | Un solo oferente, y fue adjudicado |
+| media | Uno o dos oferentes |
+| baja | 3 oferentes o más (`oferentesCompetencia`): el plazo no impidió competir |
+
+## B2 · Abuso de excepciones
+
+**Sujeto:** la institución.
+
+**Patrón:** la institución contrató por vía de la excepción (`Contratación por excepción`, `Cve con difusión previa`) el **15 % o más** de su monto estimado o de sus licitaciones (`proporcionMedia`), con al menos 3 excepciones, y esa proporción es **3 veces o más** la mediana de las otras instituciones de su mismo nivel (municipalidades, Poder Ejecutivo…). Se usa la mayor de las dos proporciones: se puede abusar con muchas excepciones chicas o con pocas muy grandes.
+
+| Nivel | Regla |
+|---|---|
+| alta | 40 % o más (`proporcionAlta`) |
+| media | Entre 15 % y 40 % |
+
+## B3 · Fraccionamiento
+
+**Sujeto:** la institución. Hay una alerta por grupo de llamados.
+
+**Patrón:** 3 o más llamados adjudicados de una modalidad con tope (Contratación directa, Menor cuantía, Concurso de ofertas), de la misma institución y categoría, con **títulos parecidos** (Jaccard ≥ 0,6 sobre las palabras que describen el objeto, sin números ni palabras como "adquisición" o "lote") y dentro de **60 días** (`ventanaDias`), cuya **suma supera el tope** de la modalidad en la fecha del primer llamado.
+
+- Dos ocid del mismo `id_llamado` (un segundo llamado tras uno desierto) cuentan una vez.
+- Un grupo nunca abarca más de 60 días: si los llamados se encadenan por meses, se corta en ventanas.
+
+| Nivel | Regla |
+|---|---|
+| alta | 3 llamados o más están **justo bajo el tope** (80 % o más de él, `fraccionCercaTope`) |
+| media | La suma supera el tope |
+
+Los motivos dicen si todos los llamados los ganó la misma empresa; hoy eso no sube el nivel.
+
+## B4 · Adjudicado sobre lo estimado
+
+**Sujeto:** la licitación.
+
+**Patrón:** la suma de las adjudicaciones no canceladas (en guaraníes) es **20 % o más** mayor que el monto estimado (`cocienteMedia`), con una diferencia de al menos 10 millones.
+
+| Nivel | Regla |
+|---|---|
+| alta | 50 % o más sobre lo estimado |
+| media | Entre 20 % y 50 % |
+| baja | 10 veces o más: lo más probable es un error de carga (estimados de 13.200 Gs, unidades cambiadas) |
+
+**Pendiente:** el sobreprecio por ítem (precio unitario contra la mediana del mismo ítem del catálogo `catalogoNivel5DNCP`) necesita cargar los ítems de las adjudicaciones.
+
+## B5 · Ampliaciones sobre el tope
+
+**Sujeto:** la licitación.
+
+**Patrón:** algún contrato se amplió en **más del 20 %** de su propio monto (`max_ampliacion_contrato`, con un margen: 20,5 %). El 20 % es el tope habitual: 1.777 de las 3.870 licitaciones con ampliaciones llegan justo a él.
+
+| Nivel | Regla |
+|---|---|
+| alta | Más del 50 % |
+| media | Entre 20 % y 50 % |
+| baja un nivel | Locación de inmuebles (las renovaciones anuales se cargan como ampliaciones) y modalidades con financiamiento del BID o del Banco Mundial o de selección de consultores, que siguen las normas del financiador |
+
+Las ampliaciones de plazo sin monto no se evalúan.
+
+## B6 · Pico de fin de año
+
+**Sujeto:** la institución en un año.
+
+**Patrón:** el **80 % o más** de las licitaciones que la institución adjudicó en el año se adjudicaron entre **octubre y diciembre** (`meses`), con al menos 10 en el año. Cada licitación cuenta en el mes de su primera adjudicación no cancelada.
+
+En Paraguay el apuro es en octubre y noviembre, no en diciembre: en 2024 hubo 1.775 y 1.691 licitaciones adjudicadas esos meses y 135 en diciembre. Todo el Estado se concentra en el último trimestre (mediana por institución: 40 %), por eso el umbral es alto. Solo se evalúan años completos desde 2024: el año en curso queda fuera.
+
+| Nivel | Regla |
+|---|---|
+| alta | 90 % o más |
+| media | Entre 80 % y 90 % |
+
+## B7 · Proceso impugnado
+
+**Sujeto:** la licitación.
+
+**Patrón:** la licitación tiene protestas ante la DNCP. Protestar es un derecho de los oferentes: una protesta sola no indica nada. Pesa cuando **varios oferentes distintos** protestan el mismo proceso.
+
+Los nombres de los protestantes se cargan a mano en cada protesta ("Consorcio Ypoa en formación" aparece escrito de tres formas): dos nombres son el mismo protestante si las palabras de uno están todas en el otro.
+
+| Nivel | Regla |
+|---|---|
+| alta | 3 protestantes distintos o más |
+| media | 2 |
+| baja | 1, o sin nombre |
+
+El resultado de cada protesta está en las resoluciones de la DNCP, no en campos del OCDS: el nivel no lo usa.
+
+## C1 · Proveedor nuevo con adjudicaciones grandes
+
+**Sujeto:** la empresa (personas jurídicas y sin tipo; no consorcios, que se forman para cada licitación).
+
+**Patrón:** la empresa no tiene ninguna oferta en los datos hasta al menos 12 meses después del inicio de la cobertura (desde 2025-01-01), y en los **180 días** siguientes a su primera oferta gana **10.000 jornales mínimos o más** (unos 1.076 millones de Gs).
+
+El OCDS no trae la fecha de constitución, así que "nueva" quiere decir "sin ofertas al Estado en los datos". Puede ser una empresa antigua que recién empieza a venderle al Estado.
+
+| Nivel | Regla |
+|---|---|
+| alta | Con `fecha_constitucion` (registro de la SET, Fase 6): constituida 365 días o menos antes de su primera adjudicación |
+| media | Sin fecha de constitución |
+| baja | Con fecha de constitución, y antigua |
+
+## C2 · Concentración del gasto
+
+**Sujeto:** la empresa en una institución.
+
+**Patrón:** la empresa recibió el **40 % o más** del monto adjudicado por la institución (en guaraníes, adjudicaciones no canceladas), con al menos 3 licitaciones ganadas y 10 adjudicadas en la institución. El monto de la empresa solo se conoce en adjudicaciones con un único proveedor, así que la proporción puede quedar por debajo de la real.
+
+| Nivel | Regla |
+|---|---|
+| alta | 60 % o más |
+| media | Entre 40 % y 60 % |
+
+Una institución chica o con una sola obra grande puede concentrar de forma legítima: los motivos muestran cuántas licitaciones y proveedores tuvo.
+
+## C3 · Proveedor sancionado
+
+Necesita el registro de sanciones de la DNCP, que todavía no está cargado: pasa a la Fase 6.
+
 ## Primera corrida (2026-12-26, datos 2024–2026)
 
 Grafo: 28.728 licitaciones, 7.461 empresas, 72.385 ofertas. Los tres detectores corren en menos de 2 s.
@@ -74,7 +209,33 @@ Ajustes hechos al ver los resultados:
 - **A1:** al principio, ganar la licitación subía el nivel a alta y casi todo salía alto (28 de 30). Ahora solo sube si el par se repite en 3 licitaciones o más.
 - **ETL:** se descartan los emails de relleno y las direcciones sin número y de menos de 3 palabras ("coronel oviedo", "santa rita"), que son solo una ciudad o un barrio. En el grafo se borraron 2 contactos y 157 direcciones de este tipo que ya estaban cargadas.
 
+## Segunda corrida (2026-12-27, Fase 5, datos 2024–2026)
+
+Los doce detectores corren en unos 5 s en total.
+
+| Detector | Alertas | Alta | Media | Baja | Notas |
+|---|---|---|---|---|---|
+| B1 | 42 | 13 | 17 | 12 | Sobre todo contrataciones directas de 2 a 4 días |
+| B2 | 6 | 2 | 4 | 0 | INDERT (62 % del monto por excepción) y Ministerio de Defensa (48 %) |
+| B3 | 30 | 4 | 26 | 0 | Casi todo obras municipales: empedrados por tramos, bacheos por barrio |
+| B4 | 343 | 131 | 141 | 71 | Las bajas son estimados mal cargados |
+| B5 | 451 | 20 | 386 | 45 | |
+| B6 | 14 | 4 | 10 | 0 | |
+| B7 | 2.848 | 282 | 358 | 2.208 | La mayoría, una sola protesta |
+| C1 | 32 | 0 | 32 | 0 | Sin fecha de constitución no hay nivel alto |
+| C2 | 55 | 13 | 42 | 0 | Casi todo municipios chicos con un proveedor persona física |
+
+Ajustes hechos al ver los resultados:
+- **B1:** el plazo se calcula con las fechas porque `durationInDays` no es confiable; se limitó a 2024 en adelante (antes salían llamados de 2010).
+- **B2:** con 25 % del monto solo salían 2 instituciones; se bajó a 15 % y se agregó la proporción en cantidad. La institución ya no cuenta en la mediana de sus pares.
+- **B3:** los pares encadenaban 12 llamados a lo largo de 7 meses; ahora cada grupo cabe en 60 días.
+- **B5:** las consultorías financiadas por el BID o el Banco Mundial bajan un nivel.
+- **B6:** se pensó para diciembre, pero en diciembre casi no se adjudica: ahora mide octubre a diciembre.
+- **B7:** las variantes del nombre de un mismo protestante contaban como protestantes distintos.
+
 ## Pendiente
 
 - Tabla de códigos de localidad: la ciudad `"1000"` en lugar de "Asunción" separa direcciones iguales (falso negativo en A1 y A5).
 - Calibrar los umbrales contra casos públicos conocidos (sanciones de la DNCP, causas judiciales), como prevé la Fase 9.
+- B4 por ítem (precios unitarios) y C3 (sanciones), ver arriba.
+- B7 cuenta todas las protestas; varias señales B juntas sobre una misma licitación se combinarán en el puntaje de la Fase 9.

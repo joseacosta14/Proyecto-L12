@@ -129,8 +129,8 @@ export async function subgrafoAlerta(driver: Driver, id: string, maxNodos = 200)
       MATCH (i:Institucion)-[r:CONVOCA]->(l)
       RETURN collect(DISTINCT i) AS insts, collect(DISTINCT r) AS rconv
     }
-    // Con varias licitaciones (A2, A5) se dibujan solo las empresas involucradas: una licitación
-    // grande puede tener más de 100 oferentes. Con una sola (A1) se muestran todos, hasta $maxOferentes.
+    // Con varias licitaciones (A2, A5, B3…) se dibujan solo las empresas involucradas: una licitación
+    // grande puede tener más de 100 oferentes. Con una sola (A1, B1…) se muestran todos, hasta $maxOferentes.
     CALL (lics, emps) {
       UNWIND lics AS l
       MATCH (o:Empresa)-[r:OFERTO_EN]->(l)
@@ -146,9 +146,10 @@ export async function subgrafoAlerta(driver: Driver, id: string, maxNodos = 200)
     CALL (lics) {
       UNWIND lics AS l
       MATCH (l)-[:TIENE_ADJUDICACION]->(:Adjudicacion)<-[r:ADJUDICADA_EN]-(g:Empresa)
-      RETURN collect({e: elementId(g), l: elementId(l), monto: r.monto}) AS gano
+      RETURN collect({e: elementId(g), l: elementId(l), monto: r.monto}) AS gano, collect(DISTINCT g) AS ganadores
     }
-    RETURN ([s] + emps + lics + insts + oferentes + xs)[0..$max] AS nodos, rconv + rof + rx AS relaciones, gano`,
+    // Los ganadores van al final: si hay que recortar, se pierden antes que el sujeto o la evidencia.
+    RETURN ([s] + emps + lics + insts + oferentes + xs + ganadores)[0..$max] AS nodos, rconv + rof + rx AS relaciones, gano`,
   { id, ocids, max: neo4j.int(maxNodos), maxOferentes: neo4j.int(30) });
   const g = armarSubgrafo(f.nodos.filter(Boolean), [...f.relaciones, ...aristasGano(f.gano)]);
   return { ...g, sujeto: alerta.sujeto?.id ?? null };

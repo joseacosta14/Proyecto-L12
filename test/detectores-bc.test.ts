@@ -1,0 +1,280 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { alertaB1, type FilaB1 } from "../src/detectores/b1-plazo-corto.js";
+import { alertasB2, type FilaB2 } from "../src/detectores/b2-excepciones.js";
+import { alertaB3, gruposFraccionamiento, jaccard, palabrasClave, type FilaB3 } from "../src/detectores/b3-fraccionamiento.js";
+import { alertaB4, type FilaB4 } from "../src/detectores/b4-sobreprecio.js";
+import { alertaB5, type FilaB5 } from "../src/detectores/b5-enmiendas.js";
+import { alertasB6, type FilaB6 } from "../src/detectores/b6-fin-de-anio.js";
+import { alertaB7, protestantesDistintos, type FilaB7 } from "../src/detectores/b7-impugnado.js";
+import { alertaC1, fechaDesde, montoMinimo, PARAMETROS_C1, type FilaC1 } from "../src/detectores/c1-proveedor-nuevo.js";
+import { alertaC2, type FilaC2 } from "../src/detectores/c2-concentracion.js";
+import { DETECTORES } from "../src/detectores/index.js";
+import { jornalVigente, mediana, topeModalidad } from "../src/detectores/umbrales.js";
+
+// --- Umbrales ---------------------------------------------------------------
+
+test("umbrales: el tope sigue al jornal vigente en la fecha", () => {
+  assert.equal(jornalVigente("2023-06-30"), 98_089);
+  assert.equal(jornalVigente("2023-07-01T10:00:00-04:00"), 103_091);
+  assert.equal(jornalVigente("2020-01-01"), null);
+  // El máximo observado de Contratación directa 2023–2024 es 206.175.022 Gs.
+  assert.equal(topeModalidad("Contratación directa", "2024-01-15"), 206_182_000);
+  assert.equal(topeModalidad("Menor cuantía nacional", "2024-08-01"), 538_135_000);
+  assert.equal(topeModalidad("Licitación pública nacional", "2024-08-01"), null);
+});
+
+test("umbrales: mediana", () => {
+  assert.equal(mediana([3, 1, 2]), 2);
+  assert.equal(mediana([4, 1, 2, 3]), 2.5);
+  assert.equal(mediana([]), null);
+});
+
+test("todos los detectores tienen id único", () => {
+  const ids = DETECTORES.map((d) => d.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(ids, ["A1", "A2", "A5", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "C1", "C2"]);
+});
+
+// --- B1 ---------------------------------------------------------------------
+
+const filaB1 = (over: Partial<FilaB1> = {}): FilaB1 => ({
+  elementId: "4:x:1", ocid: "ocds-1", titulo: "Toner", institucion: "Inst", institucion_id: "I1",
+  modalidad: "Contratación directa", estado: "Adjudicada", monto_estimado: 20_000_000,
+  fecha_publicacion: "2024-05-17T10:00:00-04:00", fecha_fin_ofertas: "2024-05-20T10:00:00-04:00",
+  dias: 3, mediana_modalidad: 9, n_modalidad: 337, numero_oferentes: 2, ganadores: [], url: null, fuente: "f",
+  ...over,
+});
+
+test("B1: plazo corto con un solo oferente adjudicado → alta", () => {
+  const a = alertaB1(filaB1({ numero_oferentes: 1, ganadores: [{ ruc: "80000001-1", razon_social: "ALFA SA" }] }));
+  assert.equal(a.nivel, "alta");
+  assert.deepEqual(a.involucra, ["80000001-1"]);
+  assert.ok(a.motivos[0].includes("3 días") && a.motivos[0].includes("9 días"));
+  assert.equal((a.evidencia.licitacion as { ocid: string }).ocid, "ocds-1");
+});
+
+test("B1: con varios oferentes el plazo no impidió competir → baja; si no, media", () => {
+  assert.equal(alertaB1(filaB1({ numero_oferentes: 4 })).nivel, "baja");
+  assert.equal(alertaB1(filaB1({ numero_oferentes: 2 })).nivel, "media");
+});
+
+// --- B2 ---------------------------------------------------------------------
+
+const filaB2 = (id: string, n_exc: number, monto_exc: number, over: Partial<FilaB2> = {}): FilaB2 => ({
+  elementId: `4:x:${id}`, institucion_id: id, institucion: `Inst ${id}`, nivel_entidad: "Municipalidades",
+  n_licitaciones: 100, n_excepcion: n_exc, monto_total: 1000, monto_excepcion: monto_exc, licitaciones: [], fuente: null,
+  ...over,
+});
+
+test("B2: compara con la mediana de sus pares", () => {
+  const filas = [filaB2("a", 0, 0), filaB2("b", 1, 10), filaB2("c", 2, 20), filaB2("x", 10, 500)];
+  const alertas = alertasB2(filas);
+  assert.deepEqual(alertas.map((a) => a.id), ["B2:x"]);
+  assert.equal(alertas[0].nivel, "alta");
+  assert.equal(alertas[0].sujeto.tipo, "Institucion");
+});
+
+test("B2: muchas excepciones chicas también cuentan (proporción en cantidad)", () => {
+  const [a] = alertasB2([filaB2("a", 0, 0), filaB2("x", 20, 10)]);
+  assert.equal(a?.nivel, "media");
+});
+
+test("B2: si todo el nivel usa excepciones, no destaca", () => {
+  const filas = ["a", "b", "c"].map((id) => filaB2(id, 30, 300));
+  assert.equal(alertasB2(filas).length, 0);
+});
+
+test("B2: pocas excepciones no alertan aunque pesen mucho", () => {
+  assert.equal(alertasB2([filaB2("a", 0, 0), filaB2("x", 2, 900)]).length, 0);
+});
+
+// --- B3 ---------------------------------------------------------------------
+
+const llamado = (dia: string, monto: number, titulo = "Construcción de empedrado en varias calles", id?: string) => ({
+  ocid: `ocds-${dia}-${monto}`, id_llamado: id ?? `${dia}-${monto}`, titulo, fecha_publicacion: `${dia}T10:00:00-04:00`, monto_estimado: monto,
+});
+
+const filaB3 = (llamados: FilaB3["llamados"]): FilaB3 => ({
+  elementId: "4:x:9", institucion_id: "I9", institucion: "Municipalidad X", categoria: "Obras",
+  modalidad: "Contratación directa", llamados, fuente: null,
+});
+
+test("B3: palabras clave y parecido de títulos", () => {
+  const a = palabrasClave("CONTRATACION DIRECTA N° 19/24 REPARACION DE CAMINOS EN EL KM 17 ACARAY");
+  assert.ok(a.has("reparacion") && a.has("caminos") && !a.has("contratacion") && !a.has("19"));
+  assert.equal(jaccard(palabrasClave("Empedrado 2do tramo"), palabrasClave("Empedrado 3er tramo")), 1);
+});
+
+test("B3: tres llamados parecidos justo bajo el tope que juntos lo superan → alta", () => {
+  const f = filaB3([llamado("2024-01-09", 190_000_000), llamado("2024-01-15", 200_000_000), llamado("2024-01-20", 205_000_000)]
+    .map((l) => ({ ...l, ganadores: ["80000001-1"] })));
+  const [g] = gruposFraccionamiento(f);
+  assert.equal(g.llamados.length, 3);
+  assert.equal(g.tope, 206_182_000);
+  assert.equal(g.cerca_del_tope, 3);
+  const a = alertaB3(f, g);
+  assert.equal(a.nivel, "alta");
+  assert.equal((a.evidencia.licitaciones as unknown[]).length, 3);
+  assert.deepEqual(a.involucra, ["80000001-1"]);
+  assert.ok(a.motivos.some((m) => m.includes("misma empresa")));
+});
+
+test("B3: si la suma no supera el tope, no hay fraccionamiento", () => {
+  const f = filaB3([llamado("2024-01-09", 50_000_000), llamado("2024-01-15", 50_000_000), llamado("2024-01-20", 50_000_000)]);
+  assert.equal(gruposFraccionamiento(f).length, 0);
+});
+
+test("B3: títulos distintos o llamados lejanos en el tiempo no se agrupan", () => {
+  const distintos = filaB3([
+    llamado("2024-01-09", 200_000_000, "Adquisición de combustible"),
+    llamado("2024-01-15", 200_000_000, "Reparación de caminos vecinales"),
+    llamado("2024-01-20", 200_000_000, "Servicio de limpieza de oficinas"),
+  ]);
+  assert.equal(gruposFraccionamiento(distintos).length, 0);
+  const lejanos = filaB3([llamado("2024-01-09", 200_000_000), llamado("2024-04-15", 200_000_000), llamado("2024-07-20", 200_000_000)]);
+  assert.equal(gruposFraccionamiento(lejanos).length, 0);
+});
+
+test("B3: una cadena de llamados se corta en ventanas, y un segundo llamado no cuenta doble", () => {
+  // Cada uno a 40 días del anterior: encadenados, pero ninguna ventana de 60 días junta tres.
+  const cadena = filaB3(["2024-01-01", "2024-02-10", "2024-03-21", "2024-04-30"].map((d) => llamado(d, 150_000_000)));
+  assert.equal(gruposFraccionamiento(cadena).length, 0);
+  const repetido = filaB3([
+    llamado("2024-01-09", 150_000_000, undefined, "L1"), llamado("2024-01-20", 150_000_000, undefined, "L1"),
+    llamado("2024-01-25", 150_000_000, undefined, "L2"),
+  ]);
+  assert.equal(gruposFraccionamiento(repetido).length, 0);
+});
+
+// --- B4 ---------------------------------------------------------------------
+
+const filaB4 = (estimado: number, adjudicado: number): FilaB4 => ({
+  elementId: "4:x:4", ocid: "ocds-4", titulo: "Eventos", institucion: "Inst", modalidad: "Contratación directa",
+  estado: "Adjudicada", fecha_publicacion: null, monto_estimado: estimado, monto_adjudicado: adjudicado,
+  n_adjudicaciones: 1, numero_oferentes: 1, ganadores: [{ ruc: "80000001-1", razon_social: "ALFA SA", monto: adjudicado }],
+  url: null, fuente: null,
+});
+
+test("B4: nivel según cuánto se pasa del estimado", () => {
+  assert.equal(alertaB4(filaB4(100, 130)).nivel, "media");
+  assert.equal(alertaB4(filaB4(100, 160)).nivel, "alta");
+  const error = alertaB4(filaB4(13_200, 38_766_031));
+  assert.equal(error.nivel, "baja");
+  assert.ok(error.motivos.some((m) => m.includes("error de carga")));
+  assert.deepEqual(error.involucra, ["80000001-1"]);
+});
+
+// --- B5 ---------------------------------------------------------------------
+
+const filaB5 = (ampliacion: number, modalidad = "Licitación pública nacional"): FilaB5 => ({
+  elementId: "4:x:5", ocid: "ocds-5", titulo: "Obra", institucion: "Inst", modalidad, fecha_publicacion: null,
+  monto_estimado: 100, monto_contratado: 100, monto_enmiendas: ampliacion * 100, n_contratos: 1, n_enmiendas: 1,
+  max_ampliacion_contrato: ampliacion, ganadores: [], url: null, fuente: null,
+});
+
+test("B5: ampliación sobre el 20 % → media; sobre el 50 % → alta", () => {
+  assert.equal(alertaB5(filaB5(0.3)).nivel, "media");
+  assert.equal(alertaB5(filaB5(0.8)).nivel, "alta");
+});
+
+test("B5: alquileres y proyectos con financiamiento externo bajan un nivel", () => {
+  const alquiler = alertaB5(filaB5(1, "Locación de inmuebles"));
+  assert.equal(alquiler.nivel, "media");
+  assert.ok(alquiler.motivos.some((m) => m.includes("renovación")));
+  assert.equal(alertaB5(filaB5(0.8, "Bid - licitación internacional")).nivel, "media");
+  assert.equal(alertaB5(filaB5(0.3, "Selección basada en la calidad y el costo")).nivel, "baja");
+});
+
+// --- B6 ---------------------------------------------------------------------
+
+const filaB6 = (id: string, anio: number, n: number, n_fin: number): FilaB6 => ({
+  elementId: `4:x:${id}`, institucion_id: id, institucion: `Inst ${id}`, anio, n, n_fin,
+  monto: n * 10, monto_fin: n_fin * 10,
+  licitaciones: Array.from({ length: n_fin }, (_, i) => ({ ocid: `o${i}`, titulo: null, fecha_adjudicacion: `${anio}-11-01`, monto: i })),
+  fuente: null,
+});
+
+test("B6: casi todo el año en el último trimestre → alerta; el año en curso no se evalúa", () => {
+  const filas = [
+    filaB6("a", 2024, 1000, 400), filaB6("x", 2024, 20, 19), filaB6("y", 2024, 20, 16),
+    filaB6("a", 2025, 1000, 400), filaB6("x", 2025, 20, 20),
+    filaB6("a", 2026, 200, 0), filaB6("x", 2026, 20, 20),
+  ];
+  const alertas = alertasB6(filas);
+  assert.deepEqual(alertas.map((a) => `${a.id}:${a.nivel}`), ["B6:x:2024:alta", "B6:y:2024:media", "B6:x:2025:alta"]);
+  const ev = alertas[0].evidencia as { licitaciones: { monto: number }[] };
+  assert.equal(ev.licitaciones[0].monto, 18); // ordenadas de mayor a menor monto
+});
+
+test("B6: instituciones con pocas licitaciones no se evalúan", () => {
+  assert.equal(alertasB6([filaB6("a", 2024, 1000, 400), filaB6("x", 2024, 5, 5), filaB6("a", 2025, 1000, 400)]).length, 0);
+});
+
+// --- B7 ---------------------------------------------------------------------
+
+test("B7: variantes del mismo protestante cuentan una vez", () => {
+  const nombres = [
+    "CONSTRUPAR S.A.; CONSTRUCTORA HEISECKE S.A. y RAMON C. ALVAREZ S.A. (CONSORCIO YPOA en formación)",
+    "Constructora Heisecke S.A.; Construpar S.A.; Ramón C. Alvarez S.A. (Consorcio Ypoa en formación)",
+    "VICTORINA MONZON", "VICTORINA MONZON SOSA", "GIZACORP SOCIEDAD ANÓNIMA",
+  ];
+  assert.equal(protestantesDistintos(nombres).length, 3);
+});
+
+const filaB7 = (protestantes: string[]): FilaB7 => ({
+  elementId: "4:x:7", ocid: "ocds-7", titulo: "Obra", institucion: "Inst", modalidad: null, estado: "Adjudicada",
+  fecha_publicacion: null, monto_estimado: null, n_protestas: protestantes.length || 1, protestantes,
+  ganadores: [], url: null, fuente: null,
+});
+
+test("B7: nivel según cuántos protestantes distintos hubo", () => {
+  assert.equal(alertaB7(filaB7([])).nivel, "baja");
+  assert.equal(alertaB7(filaB7(["ALFA SA"])).nivel, "baja");
+  assert.equal(alertaB7(filaB7(["ALFA SA", "BETA SRL"])).nivel, "media");
+  assert.equal(alertaB7(filaB7(["ALFA SA", "BETA SRL", "GAMMA SA"])).nivel, "alta");
+});
+
+// --- C1 ---------------------------------------------------------------------
+
+const filaC1 = (fecha_constitucion: string | null = null): FilaC1 => ({
+  elementId: "4:x:8", ruc: "80100001-1", razon_social: "NUEVA SA", tipo_persona: "juridica", fecha_constitucion,
+  primera_oferta: "2025-07-03T10:00:00-04:00", monto_ventana: 8_800_000_000,
+  licitaciones: [{ ocid: "o1", titulo: "Obra", institucion: "Inst", fecha_adjudicacion: "2025-08-01T00:00:00-04:00", monto: 8_800_000_000 }],
+  fuente: null,
+});
+
+test("C1: ventana y monto mínimo salen de los parámetros", () => {
+  assert.equal(fechaDesde(PARAMETROS_C1), "2025-01-01");
+  assert.equal(montoMinimo(PARAMETROS_C1), 10_000 * 107_627);
+});
+
+test("C1: sin fecha de constitución el nivel no pasa de medio", () => {
+  const a = alertaC1(filaC1());
+  assert.equal(a.nivel, "media");
+  assert.equal(a.sujeto.tipo, "Empresa");
+  assert.ok(a.motivos.some((m) => m.includes("SET")));
+});
+
+test("C1: constituida poco antes de ganar → alta; empresa antigua → baja", () => {
+  assert.equal(alertaC1(filaC1("2025-03-01")).nivel, "alta");
+  assert.equal(alertaC1(filaC1("2010-03-01")).nivel, "baja");
+});
+
+// --- C2 ---------------------------------------------------------------------
+
+const filaC2 = (proveedor: number): FilaC2 => ({
+  elementId: "4:x:c2", ruc: "1234567-8", razon_social: "Francisco", tipo_persona: "fisica",
+  institucion_id: "I1", institucion: "Municipalidad X", monto_proveedor: proveedor, monto_institucion: 100,
+  licitaciones_proveedor: 5, licitaciones_institucion: 20, proveedores_institucion: 4,
+  licitaciones: [{ ocid: "a", titulo: null, fecha_publicacion: null, monto: 1 }, { ocid: "b", titulo: null, fecha_publicacion: null, monto: 9 }],
+  fuente: null,
+});
+
+test("C2: nivel según la parte del gasto", () => {
+  assert.equal(alertaC2(filaC2(45)).nivel, "media");
+  const a = alertaC2(filaC2(88));
+  assert.equal(a.nivel, "alta");
+  assert.equal(a.id, "C2:1234567-8@I1");
+  assert.equal((a.evidencia.licitaciones as { ocid: string }[])[0].ocid, "b");
+});

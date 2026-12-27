@@ -64,7 +64,13 @@ const release = {
       amendments: [{ description: "Ampliación de Monto", amendsAmount: { amount: 7100000, currency: "PYG" } }],
     },
   ],
-  complaints: [{ id: "1" }],
+  complaints: [{
+    id: "1",
+    intervenients: [
+      { id: "x", name: "BETA SRL", roles: ["claimant"] },
+      { id: "y", name: "Juez Pérez", roles: ["judge"] },
+    ],
+  }],
 };
 
 test("mapea la licitación con sus agregados", () => {
@@ -81,6 +87,8 @@ test("mapea la licitación con sus agregados", () => {
   assert.equal(l.monto_contratado, 71000000);
   assert.equal(l.n_enmiendas, 1);
   assert.equal(l.monto_enmiendas, 7100000);
+  assert.equal(l.max_ampliacion_contrato, 0.1);
+  assert.deepEqual(l.protestantes, ["BETA SRL"]);
   assert.equal(l.institucion_id, "DNCP-SICP-CODE-317");
 });
 

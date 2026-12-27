@@ -76,10 +76,12 @@ const Q: Record<keyof GraphBatch, string> = {
         l.fecha_fin_ofertas = CASE WHEN row.fecha_fin_ofertas IS NULL THEN null ELSE datetime(row.fecha_fin_ofertas) END,
         l.numero_oferentes = row.numero_oferentes,
         l.n_protestas = row.n_protestas,
+        l.protestantes = row.protestantes,
         l.n_contratos = row.n_contratos,
         l.monto_contratado = row.monto_contratado,
         l.n_enmiendas = row.n_enmiendas,
         l.monto_enmiendas = row.monto_enmiendas,
+        l.max_ampliacion_contrato = row.max_ampliacion_contrato,
         l.url = row.url,
         l.fuente = $meta.fuente, l.fecha_carga = datetime($meta.fecha_carga)
     WITH l, row WHERE row.institucion_id IS NOT NULL

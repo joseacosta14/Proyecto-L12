@@ -16,7 +16,7 @@ Fuente: [OCP Data Registry, publicación 63](https://data.open-contracting.org/e
 - **Contratos:** `implementation` incluye las transacciones (pagos). Hay 3.474 enmiendas, con tipo en `description` (por ejemplo "Ampliación de Monto") y monto en `amendsAmount`.
 - **Protestas:** 588 procesos con `complaints`, con eventos (escrito, resolución) y fechas.
 - **Modalidad:** usar `tender.procurementMethodDetails` (texto en español: "Menor cuantía nacional", "Contratación Directa", "Contratación por Excepción", etc.). Hay variantes con espacios extra o tabulaciones: normalizar.
-- **Plazos:** `tenderPeriod.durationInDays` ya viene calculado (sirve para el detector B1).
+- **Plazos:** `tenderPeriod.durationInDays` viene calculado pero **no es confiable**: en unas 900 licitaciones públicas dice 1 día cuando entre `datePublished` y `tenderPeriod.endDate` pasaron semanas. El detector B1 calcula el plazo con las fechas.
 - **Presupuesto:** `planning.budget.budgetBreakdown[].classifications` trae el código presupuestario completo (nivel, entidad, programa, objeto de gasto) y permite cruzar con Hacienda.
 
 ## Cobertura de campos de oferentes y proveedores (12.804 partes)
@@ -46,6 +46,13 @@ Fuente: [OCP Data Registry, publicación 63](https://data.open-contracting.org/e
 - **Contactos genéricos:** direcciones vacías o genéricas ("No aplica", "S/D", "Asunción") no crean nodo `:Direccion`. Los teléfonos con dígitos repetidos o de largo imposible se descartan. Los emails de relleno (`a@b.com`, `g@g.com`, `notiene@…`) también: en 2026 vinculaban personas físicas sin relación entre sí.
 - **`contactPoint.name`** se guarda como `Empresa.contacto_nombre` (pista), **no** como `:Persona`, porque no tiene documento.
 - **`:Persona`** solo se crea con documento: hoy, los titulares de RUC de persona física (`ES_TITULAR_DE`).
+
+## Decisiones del ETL (Fase 5)
+
+- **Protestantes:** `Licitacion.protestantes` guarda los nombres con rol `claimant` de cada protesta. No tienen documento: sirven para leer, no para cruzar.
+- **Mayor ampliación por contrato:** `Licitacion.max_ampliacion_contrato` = mayor (suma de `amendsAmount` / monto del contrato) entre sus contratos. `amendsAmount` es el aumento, no el monto nuevo: 1.777 licitaciones llegan justo al 20 % del contrato.
+- **Orden de carga:** los archivos se cargan del año más viejo al más nuevo (2024, 2025, 2026), porque un mismo proceso puede venir en varios y la última carga pisa las propiedades de la licitación.
+- **Estados de adjudicación:** `cancelado`, `Cancelado` y `anulado` no cuentan como compra en los detectores B y C.
 
 ## Limitaciones conocidas
 

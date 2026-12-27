@@ -254,28 +254,23 @@ function detalleAlerta(a) {
 /** Resumen legible de la evidencia según el detector; el JSON completo queda abajo. */
 function evidenciaLegible(a) {
   const ev = a.evidencia;
-  if (a.detector === "A1" && ev.licitacion) {
+  if (ev.licitacion) {
     const l = ev.licitacion;
+    const filas = [
+      ["Título", l.titulo ?? "—"], ["OCID", l.ocid], ["Institución", l.institucion ?? "—"],
+      ["Modalidad", l.modalidad ?? "—"], ["Estado", l.estado ?? "—"], ["Monto estimado", fmtGs(l.monto_estimado)],
+      ["Publicada", fmtFecha(l.fecha_publicacion)],
+    ];
+    if (l.fecha_fin_ofertas) filas.push(["Cierre de ofertas", fmtFecha(l.fecha_fin_ofertas)]);
+    if (l.monto_adjudicado !== undefined) filas.push(["Monto adjudicado", fmtGs(l.monto_adjudicado)]);
+    if (l.monto_contratado !== undefined) filas.push(["Monto contratado", fmtGs(l.monto_contratado)], ["Ampliaciones", fmtGs(l.monto_enmiendas)]);
+    const oferentes = l.n_oferentes ?? l.numero_oferentes;
+    if (oferentes !== undefined) filas.push(["Oferentes", fmtNum(oferentes)]);
+    if (Array.isArray(ev.protestantes_distintos) && ev.protestantes_distintos.length) filas.push(["Protestantes", ev.protestantes_distintos.join("; ")]);
     return [
       el("h3", {}, "Licitación"),
-      el("dl", {},
-        el("dt", {}, "Título"), el("dd", {}, l.titulo ?? "—"),
-        el("dt", {}, "OCID"), el("dd", {}, l.ocid),
-        el("dt", {}, "Institución"), el("dd", {}, l.institucion ?? "—"),
-        el("dt", {}, "Modalidad"), el("dd", {}, l.modalidad ?? "—"),
-        el("dt", {}, "Estado"), el("dd", {}, l.estado ?? "—"),
-        el("dt", {}, "Monto estimado"), el("dd", {}, fmtGs(l.monto_estimado)),
-        el("dt", {}, "Publicada"), el("dd", {}, fmtFecha(l.fecha_publicacion)),
-        el("dt", {}, "Oferentes"), el("dd", {}, fmtNum(l.n_oferentes)),
-      ),
+      el("dl", {}, filas.flatMap(([t, v]) => [el("dt", {}, t), el("dd", {}, v)])),
       enlaceSeguro(l.url, "Ver el llamado en la DNCP"),
-    ];
-  }
-  if (a.detector === "A2" && Array.isArray(ev.licitaciones)) {
-    return [
-      el("h3", {}, `Licitaciones sin competencia (${ev.licitaciones.length})`),
-      el("ul", {}, ev.licitaciones.map((l) =>
-        el("li", {}, `${fmtFecha(l.fecha_publicacion)} · ${l.titulo ?? l.ocid} · ${fmtGs(l.monto_adjudicado)}`))),
     ];
   }
   if (a.detector === "A5" && Array.isArray(ev.empresas)) {
@@ -283,6 +278,20 @@ function evidenciaLegible(a) {
       el("h3", {}, "Empresas vinculadas"),
       el("ul", {}, ev.empresas.map((e) =>
         el("li", {}, `${e.razon_social ?? e.ruc} · ganó ${plural(e.licitaciones_ganadas, "licitación", "licitaciones")}`))),
+    ];
+  }
+  if (Array.isArray(ev.licitaciones) && ev.licitaciones.length) {
+    const TITULOS = {
+      A2: "Licitaciones sin competencia", B2: "Licitaciones por excepción de mayor monto", B3: "Llamados del grupo",
+      B6: "Adjudicaciones de fin de año de mayor monto", C1: "Adjudicaciones en sus primeros meses", C2: "Sus licitaciones de mayor monto",
+    };
+    return [
+      el("h3", {}, `${TITULOS[a.detector] ?? "Licitaciones"} (${ev.licitaciones.length})`),
+      el("ul", {}, ev.licitaciones.map((l) => {
+        const fecha = l.fecha_adjudicacion ?? l.fecha_publicacion;
+        const monto = l.monto_adjudicado ?? l.monto ?? l.monto_estimado;
+        return el("li", {}, `${fmtFecha(fecha)} · ${l.titulo ?? l.ocid} · ${fmtGs(monto)}`);
+      })),
     ];
   }
   return [];

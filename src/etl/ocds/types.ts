@@ -61,10 +61,14 @@ export interface LicitacionRow {
   fecha_fin_ofertas: string | null;
   numero_oferentes: number | null;
   n_protestas: number;
+  /** Nombres de quienes protestaron (sin documento: solo para leer, no para cruzar). */
+  protestantes: string[];
   n_contratos: number;
   monto_contratado: number | null;
   n_enmiendas: number;
   monto_enmiendas: number | null;
+  /** Mayor cociente ampliaciones / monto del contrato entre los contratos de la licitación. */
+  max_ampliacion_contrato: number | null;
   url: string | null;
   institucion_id: string | null;
 }

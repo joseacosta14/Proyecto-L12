@@ -60,7 +60,7 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | B3 | Fraccionamiento | Varios llamados del mismo objeto, institución y período, cada uno justo bajo el umbral de una modalidad |
 | B4 | Sobreprecio | Monto adjudicado muy por encima del estimado o de la mediana del mismo ítem |
 | B5 | Enmiendas infladas | Aumentos de monto o plazo después de la adjudicación |
-| B6 | Pico de fin de año | Concentración inusual de adjudicaciones en diciembre |
+| B6 | Pico de fin de año | Concentración inusual de adjudicaciones en el último trimestre (en Paraguay el pico es octubre–noviembre) |
 | B7 | Proceso impugnado | Protestas o reclamos registrados |
 
 ### C. Proveedor
@@ -91,7 +91,7 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | 2 | ETL OCDS: parser, normalización, carga idempotente, descarga masiva histórica | ✅ 2024–2026 cargados; falta el histórico 2011–2023 |
 | 3 | Detectores A1, A2, A5 (los de claude.md) | ✅ ver [DETECTORES.md](DETECTORES.md) |
 | 4 | API REST y visor Cytoscape.js | ✅ `npm run api` (ver README) |
-| 5 | Detectores B (proceso y precio), C1 a C3 | |
+| 5 | Detectores B (proceso y precio), C1 y C2 | ✅ ver [DETECTORES.md](DETECTORES.md); B4 por ítem pendiente; C3 pasa a la Fase 6 |
 | 6 | Fuentes SET, SFP y sanciones; detectores D1 y C3 | |
 | 7 | Fuentes TSJE y Contraloría; detectores D2 a D5 | |
 | 8 | GDS: comunidades, centralidad, rotación (A3, A4, A6) | |
