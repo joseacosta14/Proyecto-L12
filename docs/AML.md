@@ -96,4 +96,4 @@ Esto muestra que los detectores encuentran lo que se plantó, **no que funcionen
 - Sin datos reales, umbrales y pesos son hipótesis.
 - L6 solo llega a nivel alto con un pagador que es proveedor del Estado en el grafo de la DNCP; en los datos sintéticos no hay ninguno (sus RUC son ficticios), así que ese camino se prueba en los tests.
 - No se modelan beneficiarios finales ni estructuras societarias: el registro de beneficiarios finales sería la fuente siguiente.
-- El visor web todavía no muestra este dominio; la API sí (`/api/dominios/aml/riesgo`, `/api/alertas?dominio=aml`).
+- El visor web muestra este dominio con el selector **Dominio** (o `?dominio=aml`). Los clientes ficticios se reconocen por la fuente «datos sintéticos», que el visor avisa en la barra y en el detalle de cada cliente.

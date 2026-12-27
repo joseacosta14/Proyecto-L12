@@ -9,10 +9,15 @@
 </head>
 <body>
   <header class="barra">
-    <h1>Señales de riesgo en contrataciones públicas</h1>
+    <h1 id="titulo">Señales de riesgo en contrataciones públicas</h1>
+    <label class="dominio">Dominio
+      <select id="dominio">
+        <option value="dncp">Contrataciones públicas (DNCP)</option>
+      </select>
+    </label>
     <p id="resumen" class="resumen">Cargando…</p>
     <form id="form-buscar" class="buscar" role="search">
-      <label for="buscar" class="oculto">Buscar empresa, institución, RUC u OCID</label>
+      <label for="buscar" class="oculto" id="buscar-etiqueta">Buscar empresa, institución, RUC u OCID</label>
       <input id="buscar" type="search" placeholder="Buscar empresa, institución, RUC u OCID" autocomplete="off">
       <ul id="resultados-busqueda" class="resultados" hidden></ul>
     </form>
@@ -37,7 +42,7 @@
               <option value="3">3 o más</option>
             </select>
           </label>
-          <label>Año
+          <label id="r-anio-etiqueta">Año
             <input id="r-anio" type="number" min="2010" max="2100" placeholder="Todos">
           </label>
         </div>
@@ -54,26 +59,6 @@
         <label>Detector
           <select id="f-detector">
             <option value="">Todos</option>
-            <option value="A1">A1 · Falsa competencia</option>
-            <option value="A2">A2 · Oferente único</option>
-            <option value="A3">A3 · Rotación de ganadores</option>
-            <option value="A4">A4 · Ofertas de cobertura</option>
-            <option value="A5">A5 · Nodos puente</option>
-            <option value="A6">A6 · Comunidad cerrada</option>
-            <option value="B1">B1 · Plazo corto</option>
-            <option value="B2">B2 · Abuso de excepciones</option>
-            <option value="B3">B3 · Fraccionamiento</option>
-            <option value="B4">B4 · Sobre lo estimado</option>
-            <option value="B5">B5 · Ampliaciones</option>
-            <option value="B6">B6 · Fin de año</option>
-            <option value="B7">B7 · Proceso impugnado</option>
-            <option value="C1">C1 · Proveedor nuevo</option>
-            <option value="C2">C2 · Concentración</option>
-            <option value="C3">C3 · Proveedor sancionado</option>
-            <option value="D1">D1 · Funcionario proveedor</option>
-            <option value="D2">D2 · PEP vinculado</option>
-            <option value="D4">D4 · Cambio de poder</option>
-            <option value="D5">D5 · Declaración de intereses</option>
           </select>
         </label>
         <label>Nivel
@@ -100,7 +85,7 @@
     <section class="panel lienzo" aria-label="Grafo">
       <div id="grafo"></div>
       <div class="leyenda" id="leyenda"></div>
-      <p id="vacio" class="vacio">Elija una alerta o busque una empresa para ver su red.<br>
+      <p id="vacio" class="vacio">Elija una alerta o haga una búsqueda para ver su red.<br>
         Doble clic en un nodo para expandir sus vecinos.</p>
       <div class="herramientas">
         <button id="reordenar" type="button" title="Volver a calcular la disposición">Reordenar</button>
@@ -109,12 +94,7 @@
     </section>
 
     <aside class="panel detalle" aria-label="Detalle">
-      <div id="detalle">
-        <h2>Cómo leer las alertas</h2>
-        <p>Una alerta es una <strong>señal de riesgo</strong>, no una acusación. Indica que un patrón aparece en los datos, junto con la evidencia y los motivos de su nivel, para que una persona decida si vale la pena investigarlo.</p>
-        <p>El <strong>puntaje de riesgo</strong> de una licitación suma las señales que la afectan, con un peso por detector y por nivel. Sirve para ordenar qué revisar primero; el reporte de cada licitación muestra de dónde sale cada punto.</p>
-        <p>Fuente: DNCP, datos abiertos OCDS vía OCP Data Registry (CC BY 4.0).</p>
-      </div>
+      <div id="detalle"></div>
     </aside>
   </main>
 

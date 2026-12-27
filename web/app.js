@@ -13,18 +13,57 @@ const COLORES = {
   EntidadPublica: "#5b6b7f",
   Sancion: "#c62828",
   DeclaracionJurada: "#00838f",
+  Cliente: "#2e8b57",
+  Cuenta: "#4a6fa5",
 };
 const NOMBRES = {
   Licitacion: "Licitación", Empresa: "Empresa", Institucion: "Institución",
   Persona: "Persona", Contacto: "Contacto", Direccion: "Dirección",
   EntidadPublica: "Entidad (SFP)", Sancion: "Sanción", DeclaracionJurada: "Declaración jurada",
+  Cliente: "Cliente", Cuenta: "Cuenta",
 };
 const ARISTAS = {
   OFERTO_EN: "ofertó", GANO: "ganó", CONVOCA: "convoca", COMPARTE_CONTACTO: "usa",
   UBICADA_EN: "ubicada en", ES_TITULAR_DE: "titular de",
   TRABAJA_EN: "en nómina de", PERTENECE_A: "es", SANCIONADA: "sancionada",
   PRESENTO: "presentó", DECLARA_VINCULO: "declara vínculo", DECLARA_CARGO: "declara cargo", DECLARA_COMITE: "en comité de",
+  TITULAR_DE: "titular de", TRANSFIERE: "transfirió", DEPOSITA_EFECTIVO: "depositó efectivo",
+  TIENE_CONTACTO: "usa", RESIDE_EN: "reside en", ES_EMPRESA: "es la empresa", ES_PERSONA: "es la persona",
 };
+
+/** Qué muestra el visor de cada dominio (los datos de cada uno vienen de /api/dominios). */
+const VISOR = {
+  dncp: {
+    titulo: "Señales de riesgo en contrataciones públicas",
+    pagina: "Motor de grafos · Señales de riesgo en contrataciones (DNCP)",
+    tipos: ["Licitacion", "Empresa", "Institucion", "Persona", "Contacto", "Direccion", "EntidadPublica", "Sancion", "DeclaracionJurada"],
+    aristas: "— ganó (verde) · - - comparte (naranja)",
+    buscar: "Buscar empresa, institución, RUC u OCID",
+    filtro: "Texto del título o RUC",
+    familias: { A: "competencia", B: "proceso y precio", C: "proveedor", D: "conflicto de interés" },
+    intro: [
+      ["Cómo leer las alertas", "Una alerta es una señal de riesgo, no una acusación. Indica que un patrón aparece en los datos, junto con la evidencia y los motivos de su nivel, para que una persona decida si vale la pena investigarlo."],
+      [null, "El puntaje de riesgo de una licitación suma las señales que la afectan, con un peso por detector y por nivel. Sirve para ordenar qué revisar primero; el reporte de cada licitación muestra de dónde sale cada punto."],
+      [null, "Fuente: DNCP, datos abiertos OCDS vía OCP Data Registry (CC BY 4.0)."],
+    ],
+  },
+  aml: {
+    titulo: "Señales de lavado de dinero (AML)",
+    pagina: "Motor de grafos · Señales de lavado de dinero (AML)",
+    tipos: ["Cliente", "Cuenta", "Contacto", "Direccion", "Empresa", "Persona"],
+    aristas: "→ transfirió (azul) · efectivo (rojo) · - - comparte (naranja)",
+    buscar: "Buscar cliente, empresa, persona o id",
+    filtro: "Texto del título o id de cliente",
+    intro: [
+      ["Cómo leer las alertas", "Una alerta es una señal de riesgo, no una acusación ni un reporte de operación sospechosa: muestra un patrón en los movimientos, con su evidencia, para que el oficial de cumplimiento decida si lo analiza."],
+      [null, "El puntaje de un cliente suma las señales que lo afectan, con un peso por detector y por nivel, igual que en la DNCP. Ordena qué clientes revisar primero."],
+      [null, "Los movimientos entre dos cuentas se dibujan en una sola arista, con la cantidad y el monto total. Doble clic en una cuenta para ver sus contrapartes."],
+      ["Datos sintéticos", "Si la fuente dice «datos sintéticos», los clientes y movimientos son ficticios, generados con tipologías plantadas para probar los detectores (npm run aml:generar). No describen a ninguna persona ni empresa real."],
+    ],
+  },
+};
+const dominios = {}; // id -> datos de /api/dominios
+let dom = "dncp";
 const POR_PAGINA = 50;
 
 // --- Utilidades ------------------------------------------------------------------
@@ -110,7 +149,10 @@ const cy = cytoscape({
         "target-arrow-shape": "triangle",
         "arrow-scale": 0.7,
         "curve-style": "bezier",
-        label: (e) => ARISTAS[e.data("tipo")] ?? e.data("tipo"),
+        label: (e) => {
+          const n = e.data("props")?.movimientos;
+          return `${ARISTAS[e.data("tipo")] ?? e.data("tipo")}${n > 1 ? ` ×${n}` : ""}`;
+        },
         "font-size": 7,
         color: "#5d6875",
         "text-rotation": "autorotate",
@@ -129,6 +171,14 @@ const cy = cytoscape({
     { selector: "node[tipo = 'EntidadPublica']", style: { shape: "round-rectangle", width: 26, height: 26 } },
     { selector: "node[tipo = 'Sancion']", style: { shape: "octagon", width: 24, height: 24 } },
     { selector: "node[tipo = 'DeclaracionJurada']", style: { shape: "tag", width: 22, height: 22 } },
+    { selector: "node[tipo = 'Cuenta']", style: { shape: "round-rectangle", width: 24, height: 16 } },
+    { selector: "edge[tipo = 'TRANSFIERE']", style: { "line-color": "#4a6fa5", "target-arrow-color": "#4a6fa5", width: (e) => Math.min(6, 1.5 + Math.log10(1 + (e.data("props")?.movimientos ?? 1))) * 1.2 } },
+    { selector: "edge[tipo = 'DEPOSITA_EFECTIVO']", style: { "line-color": "#c62828", "target-arrow-color": "#c62828", width: 2.5 } },
+    {
+      selector: "edge[tipo = 'TIENE_CONTACTO'], edge[tipo = 'RESIDE_EN']",
+      style: { "line-color": "#d97706", "target-arrow-color": "#d97706", "line-style": "dashed", width: 2 },
+    },
+    { selector: "edge[tipo = 'ES_EMPRESA'], edge[tipo = 'ES_PERSONA']", style: { "line-color": "#5b6b7f", "target-arrow-color": "#5b6b7f", "line-style": "dotted", width: 2 } },
   ],
 });
 
@@ -160,12 +210,12 @@ function reordenar() {
 
 function leyenda() {
   $("leyenda").replaceChildren(
-    ...Object.entries(COLORES).map(([t, c]) => {
+    ...VISOR[dom].tipos.map((t) => {
       const s = el("span", {}, NOMBRES[t]);
-      s.style.setProperty("--c", c);
+      s.style.setProperty("--c", COLORES[t]);
       return s;
     }),
-    el("span", {}, "— ganó (verde) · - - comparte (naranja)"),
+    el("span", {}, VISOR[dom].aristas),
   );
 }
 
@@ -195,7 +245,7 @@ function aviso(texto) {
 const estado = { desde: 0, total: 0, seleccionada: null };
 
 async function cargarAlertas() {
-  const qs = new URLSearchParams({ limite: POR_PAGINA, desde: estado.desde });
+  const qs = new URLSearchParams({ dominio: dom, limite: POR_PAGINA, desde: estado.desde });
   if ($("f-detector").value) qs.set("detector", $("f-detector").value);
   if ($("f-nivel").value) qs.set("nivel", $("f-nivel").value);
   if ($("f-q").value.trim()) qs.set("q", $("f-q").value.trim());
@@ -229,7 +279,9 @@ $("f-q").addEventListener("input", () => {
 $("anterior").addEventListener("click", () => { estado.desde = Math.max(0, estado.desde - POR_PAGINA); cargarAlertas(); });
 $("siguiente").addEventListener("click", () => { estado.desde += POR_PAGINA; cargarAlertas(); });
 $("reordenar").addEventListener("click", reordenar);
-$("limpiar").addEventListener("click", () => { cy.elements().remove(); $("vacio").hidden = false; });
+$("limpiar").addEventListener("click", limpiarGrafo);
+
+function limpiarGrafo() { cy.elements().remove(); $("vacio").hidden = false; }
 
 // --- Detalle de una alerta -------------------------------------------------------
 
@@ -252,10 +304,18 @@ function detalleAlerta(a) {
     el("p", { class: "aviso" }, "Señal de riesgo, no una acusación: verifique la evidencia en la fuente antes de sacar conclusiones."),
     el("h3", {}, "Motivos"),
     el("ul", {}, a.motivos.map((m) => el("li", {}, m))),
-    ...evidenciaLegible(a),
-    el("h3", {}, `Empresas involucradas (${a.empresas.length})`),
-    el("ul", {}, a.empresas.map((e) =>
-      el("li", {}, el("span", { class: "enlace-alerta", onclick: () => verNodo(e.elementId) }, e.razon_social ?? e.ruc), ` · RUC ${e.ruc}`))),
+    ...(a.dominio === "aml" ? evidenciaAml(a) : evidenciaLegible(a)),
+    ...(a.dominio === "aml"
+      ? [
+        el("h3", {}, `Clientes involucrados (${a.involucrados.length})`),
+        el("ul", {}, a.involucrados.map((c) =>
+          el("li", {}, el("span", { class: "enlace-alerta", onclick: () => verUnidad(c.clave) }, c.nombre ?? c.clave), ` · ${c.clave}`))),
+      ]
+      : [
+        el("h3", {}, `Empresas involucradas (${a.empresas.length})`),
+        el("ul", {}, a.empresas.map((e) =>
+          el("li", {}, el("span", { class: "enlace-alerta", onclick: () => verNodo(e.elementId) }, e.razon_social ?? e.ruc), ` · RUC ${e.ruc}`))),
+      ]),
     el("h3", {}, "Fuente"),
     el("ul", {}, a.fuentes.map((f) => el("li", {}, f))),
     el("p", {}, el("small", {}, `Detector ${a.detector} · generada ${fmtFecha(a.generada)} · id ${a.id}`)),
@@ -386,9 +446,73 @@ function evidenciaLegible(a) {
   return [];
 }
 
+/** Evidencia legible de las alertas del dominio AML (L1 a L7). */
+function evidenciaAml(a) {
+  const ev = a.evidencia;
+  const pct = (x) => `${Math.round(x * 100)} %`;
+  const hora = (s) => (s ? String(s).slice(0, 16).replace("T", " ") : "—");
+  const dl = (filas) => el("dl", {}, filas.filter(([, v]) => v !== undefined && v !== null).flatMap(([t, v]) => [el("dt", {}, t), el("dd", {}, v)]));
+  switch (a.detector) {
+    case "L1":
+      return [
+        el("h3", {}, `Depósitos de la ventana (${ev.ventana.length})`),
+        dl([["Cuenta", ev.cuenta], ["Total", fmtGs(ev.total_ventana)], ["Umbral de reporte", fmtGs(ev.umbral)], ["Depósitos bajo el umbral en el período", fmtNum(ev.depositos_bajo_umbral)]]),
+        el("ul", {}, ev.ventana.map((d) => el("li", {}, `${hora(d.fecha)} · ${d.depositante} · ${fmtGs(d.monto)} · ${d.sucursal ?? "—"}`))),
+      ];
+    case "L2":
+      return [
+        el("h3", {}, `Ciclos (${ev.ciclos_total})`),
+        el("ul", {}, ev.ciclos.map((c) => el("li", {},
+          c.cuentas.join(" → "), el("br"),
+          el("small", {}, c.montos.map((m, i) => `${fmtFecha(c.fechas[i])} ${fmtGs(m)}`).join(" · "))))),
+      ];
+    case "L3":
+      return [
+        el("h3", {}, "Cuenta de paso"),
+        dl([["Cuenta", ev.cuenta], ["Apertura", fmtFecha(ev.apertura)], ["Entró", fmtGs(ev.total_entradas)], ["Reenviado en 2 días", pct(ev.paso)],
+          ["Orígenes", fmtNum(ev.origenes)], ["Destinos", fmtNum(ev.destinos)]]),
+        el("h3", {}, `Entradas (${ev.entradas.length})`),
+        el("ul", {}, ev.entradas.map((m) => el("li", {}, `${hora(m.fecha)} · de ${m.contraparte} · ${fmtGs(m.monto)}`))),
+        el("h3", {}, `Salidas (${ev.salidas.length})`),
+        el("ul", {}, ev.salidas.map((m) => el("li", {}, `${hora(m.fecha)} · a ${m.contraparte} · ${fmtGs(m.monto)}`))),
+      ];
+    case "L4":
+      return [
+        el("h3", {}, "Perfil declarado y movimientos"),
+        dl([["Actividad", ev.actividad ?? "—"], ["Ingreso mensual declarado", fmtGs(ev.ingreso_mensual)], ["Peor mes", `${Math.round(ev.veces)} veces el ingreso`]]),
+        el("ul", {}, ev.meses_fuera_de_perfil.map((m) => el("li", {}, `${m.mes} · ${fmtGs(m.total)} en ${plural(m.n, "movimiento", "movimientos")}`))),
+      ];
+    case "L5":
+      return [
+        el("h3", {}, "Dato compartido"),
+        dl([["Tipo", ev.tipo], ["Valor", ev.valor], ["Transferencias entre ellos", fmtNum(ev.transferencias_internas)], ["Cuentas donde depositan en común", fmtNum(ev.cuentas_comunes)]]),
+      ];
+    case "L6":
+      return [
+        el("h3", {}, "Persona expuesta políticamente"),
+        dl([["Declarada por el sujeto obligado", ev.pep_declarado ? "sí" : "no"], ["Según la Contraloría", ev.pep_djci ? "sí" : "no"],
+          ["Cargos", ev.cargos_pep?.length ? ev.cargos_pep.join("; ") : null], ["Recibido de terceros", fmtGs(ev.total_terceros)],
+          ["Proveedores del Estado que pagan", ev.proveedores_estado?.length ? ev.proveedores_estado.join(", ") : null]]),
+        el("h3", {}, `Pagos (${ev.pagos.length})`),
+        el("ul", {}, ev.pagos.map((x) => el("li", {}, `${fmtFecha(x.fecha)} · ${x.nombre ?? x.cliente} · ${fmtGs(x.monto)}${x.proveedor_estado ? ` · proveedor del Estado (RUC ${x.proveedor_estado})` : ""}`))),
+      ];
+    case "L7":
+      return [
+        el("h3", {}, `Red de ${ev.cuentas.length} cuentas`),
+        dl([["Movido entre ellas", fmtGs(ev.interno)], ["Parte de lo que mueven", pct(ev.cerramiento)], ["Transferencias internas", fmtNum(ev.transferencias_internas)],
+          ["Cuentas de menos de un año", fmtNum(ev.cuentas_nuevas)]]),
+        el("ul", {}, ev.titulares.map((t) => el("li", {}, `${t.nombre ?? t.id} · ${t.id}`))),
+        ev.datos_compartidos.length ? el("h3", {}, "Datos que comparten los titulares") : null,
+        ev.datos_compartidos.length ? el("ul", {}, ev.datos_compartidos.map((d) => el("li", {}, `${d.tipo} · ${d.valor} · ${plural(d.clientes, "cliente", "clientes")}`))) : null,
+      ];
+    default:
+      return [];
+  }
+}
+
 // --- Ranking de riesgo -----------------------------------------------------------
 
-const FAMILIAS = { A: "competencia", B: "proceso y precio", C: "proveedor", D: "conflicto de interés" };
+const familia = (f) => (VISOR[dom].familias ?? dominios[dom]?.familias ?? {})[f] ?? f;
 const ESTADOS = { ya_contada: "ya contada", mismo_grupo: "mismo grupo", contexto: "contexto", sin_peso: "sin peso" };
 const ranking = { desde: 0, seleccionada: null };
 
@@ -403,6 +527,7 @@ $("tab-riesgo").addEventListener("click", () => pestana("riesgo"));
 $("tab-alertas").addEventListener("click", () => pestana("alertas"));
 
 async function cargarRanking() {
+  if (dom !== "dncp") return cargarRankingUnidades();
   const qs = new URLSearchParams({ limite: POR_PAGINA, desde: ranking.desde });
   if ($("r-detector").value) qs.set("detector", $("r-detector").value);
   if ($("r-familias").value) qs.set("familias", $("r-familias").value);
@@ -430,6 +555,76 @@ async function cargarRanking() {
   }
 }
 
+/** Ranking genérico de los dominios que no son la DNCP (por ahora, clientes de AML). */
+async function cargarRankingUnidades() {
+  const d = dominios[dom];
+  const qs = new URLSearchParams({ limite: POR_PAGINA, desde: ranking.desde });
+  if ($("r-detector").value) qs.set("detector", $("r-detector").value);
+  if ($("r-familias").value) qs.set("familias", $("r-familias").value);
+  try {
+    const r = await api(`/api/dominios/${dom}/riesgo?${qs}`);
+    $("r-conteo").textContent = r.total
+      ? `${fmtNum(r.total)} ${d.unidad.plural} con puntaje · ${r.desde + 1}–${Math.min(r.desde + r.unidades.length, r.total)}`
+      : `Ningún ${d.unidad.nombre} con estos filtros.`;
+    $("ranking").replaceChildren(...r.unidades.map((u, i) => {
+      const [principal, ...resto] = d.unidad.mostrar.map((k) => u.datos[k]);
+      const titulo = principal ?? u.clave;
+      return el("li", {
+        role: "option", tabindex: 0, "aria-selected": String(u.clave === ranking.seleccionada), "data-id": u.clave,
+        "aria-label": `${u.puntaje} puntos · ${titulo}`,
+        onclick: () => verUnidad(u.clave),
+        onkeydown: (e) => { if (e.key === "Enter") verUnidad(u.clave); },
+      },
+      el("div", { class: "recorte", title: titulo }, el("span", { class: "puntos" }, u.puntaje), `${r.desde + i + 1}. ${titulo}`),
+      el("span", { class: "chips" }, [u.detectores.join(" + "), u.clave, ...resto.filter(Boolean)].join(" · ")));
+    }));
+    $("r-anterior").disabled = ranking.desde === 0;
+    $("r-siguiente").disabled = ranking.desde + POR_PAGINA >= r.total;
+  } catch (e) {
+    $("r-conteo").textContent = `No se pudo cargar el ranking: ${e.message}`;
+  }
+}
+
+async function verUnidad(clave) {
+  ranking.seleccionada = clave;
+  for (const li of $("ranking").children) li.setAttribute("aria-selected", String(li.dataset.id === clave));
+  try {
+    const u = await api(`/api/dominios/${dom}/unidades/${encodeURIComponent(clave)}`);
+    cy.elements().remove();
+    const v = await expandir(u.elementId);
+    cy.getElementById(u.elementId).addClass("sujeto");
+    ponerDetalle(detalleUnidad(u));
+    avisoVecinos(v);
+  } catch (e) { mostrarError(e); }
+}
+
+function filaDesglose(x) {
+  return el("tr", { class: x.estado === "suma" ? null : "no-suma" },
+    el("td", {}, nivel(x.nivel)),
+    el("td", {}, el("span", { class: "enlace-alerta", onclick: () => verAlerta(x.alerta) }, `${x.detector} · ${x.titulo}`),
+      el("br"), el("small", {}, x.explicacion)),
+    el("td", { class: "num" }, x.estado === "suma" ? String(x.puntos) : `0 (${ESTADOS[x.estado] ?? x.estado})`));
+}
+
+function detalleUnidad(u) {
+  const d = dominios[dom];
+  const p = u.props;
+  const sintetico = /sint[ée]tico/i.test(String(p.fuente ?? ""));
+  return [
+    el("h2", {}, el("span", { class: "puntos" }, u.puntaje), p.nombre ?? u.clave),
+    el("p", { class: "aviso" }, "Señal de riesgo, no una acusación: el puntaje ordena qué revisar primero y no reemplaza el análisis del oficial de cumplimiento."),
+    sintetico ? el("p", { class: "aviso" }, "Datos sintéticos: este cliente y sus movimientos son ficticios.") : null,
+    el("p", {}, u.puntaje > 0
+      ? `Puesto ${fmtNum(u.posicion)} de ${fmtNum(u.total_con_puntaje)}. Señales de ${plural(u.familias.length, "familia", "familias")}: ${u.familias.map((f) => `${f} (${familia(f).toLowerCase()})`).join(", ")}.`
+      : `Ninguna señal suma puntos para este ${d.unidad.nombre}.`),
+    el("h3", {}, "De dónde sale el puntaje"),
+    u.desglose.length ? el("table", { class: "desglose" }, el("tbody", {}, u.desglose.map(filaDesglose))) : el("p", {}, "Sin alertas."),
+    el("h3", {}, NOMBRES[d.unidad.etiqueta] ?? d.unidad.etiqueta),
+    camposNodo(d.unidad.etiqueta, p),
+    el("p", {}, el("small", {}, `Calculado ${fmtFecha(u.calculado)}. Fuente: ${p.fuente ?? "—"}. Pesos y método: docs/AML.md.`)),
+  ];
+}
+
 for (const id of ["r-detector", "r-familias"]) $(id).addEventListener("change", () => { ranking.desde = 0; cargarRanking(); });
 let esperaAnio;
 $("r-anio").addEventListener("input", () => {
@@ -454,16 +649,12 @@ async function verRiesgo(ocid) {
 
 function detalleRiesgo(r) {
   const l = r.licitacion;
-  const fila = (x) => el("tr", { class: x.estado === "suma" ? null : "no-suma" },
-    el("td", {}, nivel(x.nivel)),
-    el("td", {}, el("span", { class: "enlace-alerta", onclick: () => verAlerta(x.alerta) }, `${x.detector} · ${x.titulo}`),
-      el("br"), el("small", {}, x.explicacion)),
-    el("td", { class: "num" }, x.estado === "suma" ? String(x.puntos) : `0 (${ESTADOS[x.estado] ?? x.estado})`));
+  const fila = filaDesglose;
   return [
     el("h2", {}, el("span", { class: "puntos" }, r.puntaje), l.titulo ?? l.ocid),
     el("p", { class: "aviso" }, r.aviso),
     el("p", {}, r.puntaje > 0
-      ? `Puesto ${fmtNum(r.posicion)} de ${fmtNum(r.total_con_puntaje)}. Señales de ${plural(r.familias.length, "familia", "familias")}: ${r.familias.map((f) => `${f} (${FAMILIAS[f]})`).join(", ")}.`
+      ? `Puesto ${fmtNum(r.posicion)} de ${fmtNum(r.total_con_puntaje)}. Señales de ${plural(r.familias.length, "familia", "familias")}: ${r.familias.map((f) => `${f} (${familia(f)})`).join(", ")}.`
       : "Ninguna señal suma puntos para esta licitación."),
     el("h3", {}, "De dónde sale el puntaje"),
     r.desglose.length
@@ -499,19 +690,29 @@ const CAMPOS = {
   Sancion: [["tipo_original", "Tipo"], ["desde", "Desde"], ["hasta", "Hasta"], ["resolucion", "Resolución"], ["motivo", "Motivo"], ["razon_social", "Proveedor"]],
   Contacto: [["tipo", "Tipo"], ["valor", "Valor"]],
   Direccion: [["texto_original", "Dirección"], ["ciudad", "Ciudad"], ["departamento", "Departamento"]],
+  Cliente: [["nombre", "Nombre"], ["id", "Id"], ["tipo", "Tipo", (v) => (v === "juridica" ? "persona jurídica" : "persona física")], ["ruc", "RUC"],
+    ["actividad", "Actividad"], ["ingreso_mensual", "Ingreso mensual declarado", fmtGs], ["pep", "PEP declarada", (v) => (v ? "sí" : "no")], ["alta", "Cliente desde", fmtFecha]],
+  Cuenta: [["id", "Cuenta"], ["banco", "Entidad"], ["tipo", "Tipo"], ["moneda", "Moneda"], ["apertura", "Apertura", fmtFecha], ["externa", "De otra entidad", (v) => (v ? "sí" : "no")]],
 };
+
+function camposNodo(tipo, props) {
+  const campos = CAMPOS[tipo] ?? Object.keys(props).map((k) => [k, k]);
+  return el("dl", {}, campos.flatMap(([k, t, f]) =>
+    props[k] === undefined || props[k] === null || props[k] === "" ? [] : [el("dt", {}, t), el("dd", {}, f ? f(props[k]) : String(props[k]))]));
+}
 
 async function verNodo(id) {
   try {
     const n = await api(`/api/nodos/${encodeURIComponent(id)}`);
-    const campos = CAMPOS[n.tipo] ?? Object.keys(n.props).map((k) => [k, k]);
     ponerDetalle(
       el("h2", {}, `${NOMBRES[n.tipo] ?? n.tipo}: ${n.etiqueta}`),
-      el("dl", {}, campos.flatMap(([k, t, f]) =>
-        n.props[k] === undefined || n.props[k] === null ? [] : [el("dt", {}, t), el("dd", {}, f ? f(n.props[k]) : String(n.props[k]))])),
+      camposNodo(n.tipo, n.props),
       enlaceSeguro(n.props.url, "Ver en la DNCP"),
       n.tipo === "Licitacion" && n.props.riesgo_puntaje > 0
-        ? el("button", { class: "boton", type: "button", onclick: () => verRiesgo(n.props.ocid) }, `Ver reporte de riesgo (${n.props.riesgo_puntaje} puntos)`)
+        ? el("button", { class: "boton", type: "button", onclick: () => irADominio("dncp", () => verRiesgo(n.props.ocid)) }, `Ver reporte de riesgo (${n.props.riesgo_puntaje} puntos)`)
+        : null,
+      n.tipo === "Cliente" && n.props.riesgo_puntaje > 0
+        ? el("button", { class: "boton", type: "button", onclick: () => irADominio("aml", () => verUnidad(n.props.id)) }, `Ver puntaje de riesgo (${n.props.riesgo_puntaje} puntos)`)
         : null,
       el("h3", {}, `Alertas (${n.alertas.length})`),
       n.alertas.length
@@ -562,23 +763,75 @@ async function abrirResultado(id) {
   avisoVecinos(v);
 }
 
-// --- Inicio ----------------------------------------------------------------------
+// --- Dominios e inicio -----------------------------------------------------------
 
-async function inicio() {
-  leyenda();
+function introDominio() {
+  ponerDetalle(VISOR[dom].intro.flatMap(([h, p]) => [h ? el("h2", {}, h) : null, el("p", {}, p)]));
+}
+
+async function resumenDominio() {
   try {
-    const s = await api("/api/estadisticas");
+    const s = await api(`/api/estadisticas?dominio=${dom}`);
     const n = s.nodos;
     const total = s.alertas.reduce((t, x) => t + x.n, 0);
-    $("resumen").textContent =
-      `${fmtNum(n.licitaciones)} licitaciones (${fmtFecha(n.desde)} a ${fmtFecha(n.hasta)}) · ` +
-      `${fmtNum(n.empresas)} empresas · ${fmtNum(total)} alertas`;
+    $("resumen").textContent = dom === "aml"
+      ? `${fmtNum(n.clientes)} clientes · ${fmtNum(n.cuentas)} cuentas · ${fmtNum(n.transferencias)} transferencias y ${fmtNum(n.depositos)} depósitos (${fmtFecha(n.desde)} a ${fmtFecha(n.hasta)}) · ${fmtNum(total)} alertas` +
+        (n.fuentes.some((f) => /sint[ée]tico/i.test(f)) ? " · datos sintéticos" : "")
+      : `${fmtNum(n.licitaciones)} licitaciones (${fmtFecha(n.desde)} a ${fmtFecha(n.hasta)}) · ${fmtNum(n.empresas)} empresas · ${fmtNum(total)} alertas`;
   } catch (e) {
     $("resumen").textContent = `Sin conexión con la API: ${e.message}`;
   }
-  $("r-detector").replaceChildren(...[...$("f-detector").options].map((o) => el("option", { value: o.value }, o.textContent)));
+}
+
+/** Cambia el dominio del visor: textos, filtros, ranking, alertas y grafo. */
+function aplicarDominio(id) {
+  dom = dominios[id] ? id : "dncp";
+  try { localStorage.setItem("dominio", dom); } catch { /* sin almacenamiento: no pasa nada */ }
+  const v = VISOR[dom];
+  $("dominio").value = dom;
+  $("titulo").textContent = v.titulo;
+  document.title = v.pagina;
+  $("buscar").placeholder = v.buscar;
+  $("buscar-etiqueta").textContent = v.buscar;
+  $("f-q").placeholder = v.filtro;
+  $("r-anio-etiqueta").hidden = dom !== "dncp";
+  $("r-anio").value = "";
+  const opciones = () => [el("option", { value: "" }, "Todos"), ...dominios[dom].detectores.map((d) => el("option", { value: d.id }, `${d.id} · ${d.nombre}`))];
+  $("f-detector").replaceChildren(...opciones());
+  $("r-detector").replaceChildren(...opciones());
+  $("r-familias").value = "";
+  $("f-nivel").value = "";
+  $("f-q").value = "";
+  Object.assign(ranking, { desde: 0, seleccionada: null });
+  Object.assign(estado, { desde: 0, seleccionada: null });
+  limpiarGrafo();
+  leyenda();
+  introDominio();
+  resumenDominio();
   cargarRanking();
   cargarAlertas();
+}
+
+/** Abre algo de otro dominio (por ejemplo, desde un nodo compartido) cambiando antes de dominio. */
+function irADominio(id, accion) {
+  if (id !== dom) aplicarDominio(id);
+  accion();
+}
+
+$("dominio").addEventListener("change", () => aplicarDominio($("dominio").value));
+
+async function inicio() {
+  try {
+    for (const d of await api("/api/dominios")) dominios[d.id] = d;
+  } catch (e) {
+    $("resumen").textContent = `Sin conexión con la API: ${e.message}`;
+    return;
+  }
+  $("dominio").replaceChildren(...Object.values(dominios).filter((d) => VISOR[d.id]).map((d) => el("option", { value: d.id }, d.nombre)));
+  let guardado = null;
+  try { guardado = localStorage.getItem("dominio"); } catch { /* idem */ }
+  const pedido = new URLSearchParams(location.search).get("dominio");
+  aplicarDominio(pedido ?? guardado ?? "dncp");
 }
 
 inicio();

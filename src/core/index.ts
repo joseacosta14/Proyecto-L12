@@ -7,5 +7,5 @@ export * from "./senales.js";
 export * from "./puntaje.js";
 export * from "./dominio.js";
 export { guardarSenales } from "./persistencia.js";
-export { calcularPuntajes, guardarPuntajes, leerSenalesPorUnidad, rankingUnidades, resumir, type Resumen, type FilaRankingUnidad } from "./calculo.js";
+export { calcularPuntajes, detalleUnidad, type DetalleUnidad, type FiltrosUnidades, guardarPuntajes, leerSenalesPorUnidad, rankingUnidades, resumir, type Resumen, type FilaRankingUnidad } from "./calculo.js";
 export { agruparComunidades, comunidadesLouvain, type ProyeccionPares } from "./gds.js";

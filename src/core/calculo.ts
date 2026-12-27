@@ -13,7 +13,7 @@
  */
 import neo4j, { type Driver } from "neo4j-driver";
 import { configPuntaje, ident, type Dominio, type DominioBase, type DominioPuntaje } from "./dominio.js";
-import { percentil, puntuarTodas, type PesoDetector, type PuntajeUnidad, type SenalPuntuable } from "./puntaje.js";
+import { percentil, puntuarTodas, type Aporte, type PesoDetector, type PuntajeUnidad, type SenalPuntuable } from "./puntaje.js";
 
 /** Señales agrupadas por la unidad que afectan. */
 export async function leerSenalesPorUnidad(driver: Driver, d: Omit<DominioBase, "afectadas">): Promise<Map<string, SenalPuntuable[]>> {
@@ -98,19 +98,68 @@ export interface FilaRankingUnidad {
   datos: Record<string, unknown>;
 }
 
+export interface FiltrosUnidades { limite?: number; desde?: number; detector?: string; familias?: number }
+
 /** Unidades de un dominio ordenadas por puntaje, con las propiedades de `unidad.mostrar`. */
-export async function rankingUnidades(driver: Driver, d: Pick<Dominio, "unidad">, { limite = 50, desde = 0 } = {}): Promise<{ total: number; unidades: FilaRankingUnidad[] }> {
+export async function rankingUnidades(driver: Driver, d: Pick<Dominio, "unidad">, { limite = 50, desde = 0, detector, familias }: FiltrosUnidades = {}): Promise<{ total: number; desde: number; unidades: FilaRankingUnidad[] }> {
+  const U = ident(d.unidad.etiqueta), K = ident(d.unidad.clave);
+  const where = `WHERE u.riesgo_puntaje > 0 AND ($detector IS NULL OR $detector IN u.riesgo_detectores)
+                   AND ($familias IS NULL OR size(u.riesgo_familias) >= $familias)`;
+  const p = { detector: detector ?? null, familias: familias ? neo4j.int(familias) : null };
+  const s = driver.session({ defaultAccessMode: "READ" });
+  try {
+    const t = await s.run(`MATCH (u:${U}) ${where} RETURN count(u) AS n`, p);
+    const r = await s.run(`
+      MATCH (u:${U}) ${where}
+      RETURN u.${K} AS clave, u.riesgo_puntaje AS puntaje, u.riesgo_familias AS familias, u.riesgo_detectores AS detectores,
+             {${d.unidad.mostrar.map((x) => `${ident(x)}: u.${ident(x)}`).join(", ")}} AS datos
+      ORDER BY puntaje DESC, clave SKIP $desde LIMIT $limite`,
+    { ...p, desde: neo4j.int(desde), limite: neo4j.int(limite) });
+    return { total: Number(t.records[0].get("n")), desde, unidades: r.records.map((x) => x.toObject() as FilaRankingUnidad) };
+  } finally {
+    await s.close();
+  }
+}
+
+export interface DetalleUnidad {
+  clave: string;
+  elementId: string;
+  props: Record<string, unknown>;
+  puntaje: number;
+  familias: string[];
+  detectores: string[];
+  desglose: Aporte[];
+  /** Puesto en el ranking (1 = el mayor puntaje), o null si no tiene puntaje. */
+  posicion: number | null;
+  total_con_puntaje: number;
+  calculado: string | null;
+}
+
+/** Una unidad con su puntaje, su desglose y su puesto. Null si no existe. */
+export async function detalleUnidad(driver: Driver, d: Pick<Dominio, "unidad">, clave: string): Promise<DetalleUnidad | null> {
   const U = ident(d.unidad.etiqueta), K = ident(d.unidad.clave);
   const s = driver.session({ defaultAccessMode: "READ" });
   try {
-    const t = await s.run(`MATCH (u:${U}) WHERE u.riesgo_puntaje > 0 RETURN count(u) AS n`);
     const r = await s.run(`
-      MATCH (u:${U}) WHERE u.riesgo_puntaje > 0
-      RETURN u.${K} AS clave, u.riesgo_puntaje AS puntaje, u.riesgo_familias AS familias, u.riesgo_detectores AS detectores,
-             {${d.unidad.mostrar.map((p) => `${ident(p)}: u.${ident(p)}`).join(", ")}} AS datos
-      ORDER BY puntaje DESC, clave SKIP $desde LIMIT $limite`,
-    { desde: neo4j.int(desde), limite: neo4j.int(limite) });
-    return { total: Number(t.records[0].get("n")), unidades: r.records.map((x) => x.toObject() as FilaRankingUnidad) };
+      MATCH (u:${U} {${K}: $clave})
+      RETURN u.${K} AS clave, elementId(u) AS elementId, properties(u) AS props,
+             coalesce(u.riesgo_puntaje, 0) AS puntaje, coalesce(u.riesgo_familias, []) AS familias,
+             coalesce(u.riesgo_detectores, []) AS detectores, u.riesgo_desglose AS desglose, toString(u.riesgo_calculado) AS calculado,
+             CASE WHEN u.riesgo_puntaje > 0
+                  THEN COUNT { MATCH (o:${U}) WHERE o.riesgo_puntaje > u.riesgo_puntaje OR (o.riesgo_puntaje = u.riesgo_puntaje AND o.${K} < u.${K}) } + 1
+             END AS posicion,
+             COUNT { MATCH (o:${U}) WHERE o.riesgo_puntaje > 0 } AS total_con_puntaje`, { clave });
+    const x = r.records[0];
+    if (!x) return null;
+    const props = { ...(x.get("props") as Record<string, unknown>) };
+    delete props.riesgo_desglose;
+    return {
+      clave: x.get("clave"), elementId: x.get("elementId"), props,
+      puntaje: x.get("puntaje"), familias: x.get("familias"), detectores: x.get("detectores"),
+      desglose: x.get("desglose") ? (JSON.parse(x.get("desglose")) as Aporte[]) : [],
+      posicion: x.get("posicion") === null ? null : Number(x.get("posicion")),
+      total_con_puntaje: Number(x.get("total_con_puntaje")), calculado: x.get("calculado"),
+    };
   } finally {
     await s.close();
   }

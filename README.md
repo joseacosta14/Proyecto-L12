@@ -93,6 +93,8 @@ npm run api                       # http://127.0.0.1:3000
 
 El visor abre en el **ranking de riesgo**: las licitaciones de mayor puntaje, con filtros por detector, familias de señales y año. Al elegir una muestra de dónde sale cada punto, sus oferentes, el contexto de la institución y las otras señales de los oferentes, y permite descargar el reporte en Markdown. La pestaña **Alertas** lista las alertas con filtros por detector, nivel y texto. Al elegir una alerta dibuja su red (licitaciones, oferentes, ganadores, institución y lo que comparten las empresas) y muestra sus motivos y su evidencia. Un clic en un nodo muestra sus datos y sus alertas; un doble clic agrega sus vecinos al grafo. La búsqueda acepta nombre, RUC u OCID.
 
+El selector **Dominio** de la barra cambia el visor a **AML**: el ranking pasa a ser de clientes (con filtros por detector y familias), las alertas son las L1–L7 y el grafo dibuja clientes, cuentas, transferencias y depósitos en efectivo (resumidos en una arista por par de cuentas, con la cantidad y el monto), los contactos y direcciones compartidos y los vínculos con empresas y personas de la DNCP. El visor recuerda el último dominio; `?dominio=aml` en la URL abre directamente en AML.
+
 La API es de solo lectura (todo lo que no es `GET` responde 405) y devuelve JSON (salvo el reporte en Markdown):
 
 | Ruta | Qué devuelve |
@@ -109,9 +111,10 @@ La API es de solo lectura (todo lo que no es `GET` responde 405) y devuelve JSON
 | `GET /api/licitaciones/:ocid/riesgo` | Reporte de una licitación: puntaje, puesto, desglose, oferentes y contexto |
 | `GET /api/licitaciones/:ocid/reporte.md` | El mismo reporte en Markdown, con las cédulas ocultas |
 | `GET /api/dominios` | Dominios del motor con su unidad, familias, detectores y pesos |
-| `GET /api/dominios/:id/riesgo?limite=50&desde=0` | Unidades de un dominio (licitaciones, clientes) ordenadas por puntaje |
+| `GET /api/dominios/:id/riesgo?limite=50&desde=0&detector=L1&familias=2` | Unidades de un dominio (licitaciones, clientes) ordenadas por puntaje |
+| `GET /api/dominios/:id/unidades/:clave` | Una unidad con su puntaje, su desglose y su puesto en el ranking |
 
-Las rutas de alertas y estadísticas son de la DNCP; con `?dominio=aml` devuelven las del dominio AML. El visor muestra solo la DNCP.
+Las rutas de alertas y estadísticas son de la DNCP; con `?dominio=aml` devuelven las del dominio AML. El subgrafo de una alerta AML y el vecindario de una cuenta resumen los movimientos por par de nodos.
 
 Las adjudicaciones no se dibujan como nodos: la API las resume en una arista `GANO` de la empresa a la licitación, con el monto y la cantidad de lotes.
 

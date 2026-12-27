@@ -103,3 +103,6 @@ button, input, select { font: inherit; }
   .barra { flex-wrap: wrap; }
   .buscar { width: 100%; }
 }
+
+.dominio { display: flex; flex-direction: column; font-size: 11px; color: var(--suave); gap: 1px; }
+.dominio select { padding: 4px 6px; border: 1px solid var(--borde); border-radius: 6px; color: var(--texto); }

@@ -7,6 +7,7 @@ import {
   armarSubgrafo, nodoVisor, ocidsDeEvidencia,
   type NodoNeo4j, type RelacionNeo4j, type Subgrafo,
 } from "./grafo.js";
+import { aristasDeFlujos, estadisticasAml, subgrafoAlertaAml, type Flujo } from "./aml.js";
 
 /** Aristas que la API arma sin que existan en el grafo: "ganó" resume Empresa→Adjudicacion←Licitacion. */
 interface Gano { e: string; l: string; monto: number | null }
@@ -39,7 +40,7 @@ async function leer<T = Record<string, unknown>>(driver: Driver, q: string, p: R
 // --- Estadísticas ---------------------------------------------------------------
 
 export async function estadisticas(driver: Driver, dominio = "dncp") {
-  const [nodos] = await leer(driver, `
+  const [nodos] = dominio === "aml" ? [await estadisticasAml(driver)] : await leer(driver, `
     CALL () {
       MATCH (l:Licitacion) WHERE l.fecha_publicacion IS NOT NULL
       RETURN toString(date(min(l.fecha_publicacion))) AS desde, toString(date(max(l.fecha_publicacion))) AS hasta
@@ -124,6 +125,7 @@ interface FilaSubgrafo { nodos: NodoNeo4j[]; relaciones: RelacionNeo4j[]; gano: 
 export async function subgrafoAlerta(driver: Driver, id: string, maxNodos = 200): Promise<(Subgrafo & { sujeto: string | null }) | null> {
   const alerta = await obtenerAlerta(driver, id);
   if (!alerta) return null;
+  if (alerta.dominio === "aml") return { ...(await subgrafoAlertaAml(driver, id, alerta.evidencia)), sujeto: alerta.sujeto?.id ?? null };
   const ocids = ocidsDeEvidencia(alerta.evidencia);
   const [f] = await leer<FilaSubgrafo>(driver, `
     MATCH (a:Alerta {id: $id})
@@ -187,10 +189,10 @@ export async function subgrafoAlerta(driver: Driver, id: string, maxNodos = 200)
 
 /** Vecinos de un nodo, para expandir el grafo en el visor. Las adjudicaciones se resumen como "GANO". */
 export async function vecindario(driver: Driver, elementId: string, limite = 60) {
-  const [f] = await leer<FilaSubgrafo & { grado: number }>(driver, `
+  const [f] = await leer<FilaSubgrafo & { grado: number; flujos: Flujo[] }>(driver, `
     MATCH (n) WHERE elementId(n) = $id
     CALL (n) {
-      MATCH (n)-[r]-(m) WHERE NOT m:Adjudicacion AND NOT m:Alerta
+      MATCH (n)-[r]-(m) WHERE NOT m:Adjudicacion AND NOT m:Alerta AND NOT r:TRANSFIERE AND NOT r:DEPOSITA_EFECTIVO
       RETURN collect(m)[0..$limite] AS ms, collect(r)[0..$limite] AS rs, count(m) AS grado
     }
     CALL (n) {
@@ -201,10 +203,21 @@ export async function vecindario(driver: Driver, elementId: string, limite = 60)
              collect(CASE WHEN n:Empresa THEN {e: elementId(n), l: elementId(m), monto: r.monto}
                           ELSE {e: elementId(m), l: elementId(n), monto: r.monto} END) AS gano
     }
-    RETURN [n] + ms + mg AS nodos, rs AS relaciones, gano, grado`,
+    // AML: los movimientos con cada contraparte se resumen en una arista por sentido, de mayor a menor monto.
+    CALL (n) {
+      MATCH (n)-[r:TRANSFIERE|DEPOSITA_EFECTIVO]-(m)
+      WITH m, type(r) AS tipo, startNode(r) = n AS sale, count(r) AS k, sum(r.monto_gs) AS total
+      ORDER BY total DESC
+      WITH collect({m: m, tipo: tipo, sale: sale, k: k, total: total}) AS xs
+      RETURN [x IN xs[0..$limite] | x.m] AS mf,
+             [x IN xs[0..$limite] | {a: CASE WHEN x.sale THEN $id ELSE elementId(x.m) END, b: CASE WHEN x.sale THEN elementId(x.m) ELSE $id END,
+                                     tipo: x.tipo, n: x.k, total: x.total}] AS flujos,
+             size(apoc.coll.toSet([x IN xs | x.m])) AS grado_flujos
+    }
+    RETURN [n] + ms + mg + mf AS nodos, rs AS relaciones, gano, flujos, grado + grado_flujos AS grado`,
   { id: elementId, limite: neo4j.int(limite) });
   if (!f) return null;
-  return { ...armarSubgrafo(f.nodos, [...f.relaciones, ...aristasGano(f.gano)]), grado: f.grado, limite };
+  return { ...armarSubgrafo(f.nodos, [...f.relaciones, ...aristasGano(f.gano), ...aristasDeFlujos(f.flujos)]), grado: f.grado, limite };
 }
 
 /** Un nodo con sus propiedades y las alertas que recaen sobre él o lo involucran. */
@@ -231,15 +244,19 @@ export async function buscar(driver: Driver, q: string, limite = 20) {
   return leer(driver, `
     CALL () {
       MATCH (n) WHERE (n:Empresa AND n.ruc = $q) OR (n:Licitacion AND (n.ocid = $q OR n.id_llamado = $q))
+                    OR (n:Cliente AND n.id = $q) OR (n:Cuenta AND n.id = $q)
       RETURN n, 100.0 AS score
       UNION
       CALL db.index.fulltext.queryNodes('busqueda_nombres', $terminos) YIELD node, score
+      RETURN node AS n, score
+      UNION
+      CALL db.index.fulltext.queryNodes('busqueda_clientes', $terminos) YIELD node, score
       RETURN node AS n, score
     }
     WITH n, max(score) AS score ORDER BY score DESC LIMIT $limite
     RETURN elementId(n) AS id, labels(n) AS labels,
            coalesce(n.razon_social, n.nombre, n.nombre_normalizado, n.titulo) AS nombre,
-           coalesce(n.ruc, n.id_dncp, n.ocid, n.documento) AS clave,
+           CASE WHEN n:Cliente OR n:Cuenta THEN n.id ELSE coalesce(n.ruc, n.id_dncp, n.ocid, n.documento) END AS clave,
            COUNT { (:Alerta)-[:SENALA|INVOLUCRA]->(n) } AS alertas`,
   { q: texto, terminos: terminos || "\"\"", limite: neo4j.int(limite) });
 }

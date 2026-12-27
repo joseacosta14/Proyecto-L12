@@ -16,6 +16,8 @@ import { alertaL4 } from "../src/dominios/aml/detectores/l4-perfil.js";
 import { alertaL5 } from "../src/dominios/aml/detectores/l5-datos-compartidos.js";
 import { alertaL6, pagadoresDeSueldo, type PagoL6 } from "../src/dominios/aml/detectores/l6-pep.js";
 import { alertaL7, type FilaL7 } from "../src/dominios/aml/detectores/l7-red-cerrada.js";
+import { aristasDeFlujos, idsDeEvidenciaAml } from "../src/api/aml.js";
+import { filtrosUnidades, validarClave } from "../src/api/servidor.js";
 
 const U = umbralGs(); // 73.000.000 Gs
 
@@ -205,4 +207,40 @@ test("AML: evaluación contra lo plantado", () => {
   assert.equal(ev.en_top, 1);
   assert.deepEqual(ev.casos[0].faltan, ["L2"]);
   assert.deepEqual(ev.falsos_top.map((x) => x.id), ["X"]);
+});
+
+// --- Visor AML -----------------------------------------------------------------------
+
+test("visor AML: cuentas y clientes que cita la evidencia de cada detector", () => {
+  assert.deepEqual(idsDeEvidenciaAml({ cuenta: "CTA-1", ventana: [{ depositante: "C1" }, { depositante: "C2" }, { depositante: "C1" }] }),
+    { cuentas: ["CTA-1"], clientes: ["C1", "C2"] });
+  assert.deepEqual(idsDeEvidenciaAml({ ciclos: [{ cuentas: ["A", "B", "A"] }, { cuentas: ["C"] }] }).cuentas, ["A", "B", "C"]);
+  // L3: la contraparte de una entrada puede ser una cuenta o el cliente que deposita; se buscan en los dos.
+  const l3 = idsDeEvidenciaAml({ cuenta: "M", entradas: [{ contraparte: "X" }], salidas: [{ contraparte: "Y" }] });
+  assert.deepEqual(l3.cuentas, ["M", "X", "Y"]);
+  assert.deepEqual(idsDeEvidenciaAml({ pagos: [{ cliente: "P" }], cuentas: [3, null, "Z"] }), { cuentas: ["Z"], clientes: ["P"] });
+  assert.equal(idsDeEvidenciaAml({ cuentas: Array.from({ length: 99 }, (_, i) => `C${i}`) }, 10).cuentas.length, 10);
+  assert.deepEqual(idsDeEvidenciaAml({}), { cuentas: [], clientes: [] });
+});
+
+test("visor AML: los movimientos se resumen en una arista por par y sentido", () => {
+  const [t, e] = aristasDeFlujos([
+    { a: "1", b: "2", tipo: "TRANSFIERE", n: 12, total: 5_000_000 },
+    { a: "3", b: "2", tipo: "DEPOSITA_EFECTIVO", n: 1, total: null },
+  ]);
+  assert.deepEqual(t, { elementId: "tr:1:2", type: "TRANSFIERE", startNodeElementId: "1", endNodeElementId: "2", properties: { movimientos: 12, monto_gs: 5_000_000 } });
+  assert.equal(e.elementId, "ef:3:2");
+  assert.equal(e.type, "DEPOSITA_EFECTIVO");
+});
+
+test("visor AML: filtros del ranking por dominio y claves de unidad", () => {
+  const ids = ["L1", "L2"];
+  assert.deepEqual(filtrosUnidades(new URLSearchParams("detector=l1&familias=2&limite=10"), ids),
+    { detector: "L1", familias: 2, limite: 10, desde: 0 });
+  assert.deepEqual(filtrosUnidades(new URLSearchParams(""), ids), { detector: undefined, familias: undefined, limite: 50, desde: 0 });
+  assert.throws(() => filtrosUnidades(new URLSearchParams("detector=A1"), ids), /detector inválido/);
+  assert.throws(() => filtrosUnidades(new URLSearchParams("familias=99"), ids));
+  assert.equal(validarClave("SINT-T1"), "SINT-T1");
+  assert.equal(validarClave("ocds-03ad3f-123456-1"), "ocds-03ad3f-123456-1");
+  for (const malo of ["", "a b", "x'}) RETURN 1 //", "a".repeat(101)]) assert.throws(() => validarClave(malo), /clave inválida/);
 });

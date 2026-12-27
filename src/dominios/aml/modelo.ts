@@ -93,6 +93,7 @@ export const ESQUEMA_AML: string[] = [
   "CREATE INDEX efectivo_id IF NOT EXISTS FOR ()-[r:DEPOSITA_EFECTIVO]-() ON (r.id)",
   "CREATE INDEX cliente_riesgo IF NOT EXISTS FOR (c:Cliente) ON (c.riesgo_puntaje)",
   "CREATE INDEX cliente_documento IF NOT EXISTS FOR (c:Cliente) ON (c.documento)",
+  "CREATE FULLTEXT INDEX busqueda_clientes IF NOT EXISTS FOR (c:Cliente) ON EACH [c.nombre]",
 ];
 
 export const fmtGs = (n: number | null | undefined) =>

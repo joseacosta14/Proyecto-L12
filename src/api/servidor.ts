@@ -14,7 +14,8 @@
  *   GET /api/licitaciones/:ocid/riesgo
  *   GET /api/licitaciones/:ocid/reporte.md
  *   GET /api/dominios
- *   GET /api/dominios/:id/riesgo?limite=50&desde=0
+ *   GET /api/dominios/:id/riesgo?limite=50&desde=0&detector=L1&familias=2
+ *   GET /api/dominios/:id/unidades/:clave
  *
  * Las rutas de alertas y estadísticas son de la DNCP salvo que se pase
  * ?dominio=aml.
@@ -31,7 +32,7 @@ import {
 } from "./consultas.js";
 import { archivoReporte, ranking, reporteLicitacion, reporteMarkdown, tablaPesos, type FiltrosRanking } from "../riesgo/reporte.js";
 import { ALCANCE_PLENO, FACTOR_NIVEL } from "../riesgo/puntaje.js";
-import { rankingUnidades } from "../core/calculo.js";
+import { detalleUnidad, rankingUnidades } from "../core/calculo.js";
 import { configPuntaje } from "../core/dominio.js";
 import { DOMINIOS } from "../dominios/index.js";
 
@@ -72,6 +73,24 @@ export function filtrosAlertas(qs: URLSearchParams): FiltrosAlertas {
     limite: entero(qs.get("limite"), 50, 1, 200, "limite"),
     desde: entero(qs.get("desde"), 0, 0, 1_000_000, "desde"),
   };
+}
+
+/** Filtros del ranking genérico de un dominio. Función pura. */
+export function filtrosUnidades(qs: URLSearchParams, detectores: string[]) {
+  const detector = qs.get("detector")?.toUpperCase() || undefined;
+  if (detector && !detectores.includes(detector)) throw new ErrorPeticion(400, `detector inválido (disponibles: ${detectores.join(", ")})`);
+  const familias = entero(qs.get("familias"), 0, 0, 10, "familias");
+  return {
+    detector, familias: familias || undefined,
+    limite: entero(qs.get("limite"), 50, 1, 200, "limite"),
+    desde: entero(qs.get("desde"), 0, 0, 1_000_000, "desde"),
+  };
+}
+
+/** Clave de una unidad (id de cliente, ocid…): sin espacios ni caracteres raros. */
+export function validarClave(s: string): string {
+  if (!/^[\w.:-]{1,100}$/.test(s)) throw new ErrorPeticion(400, "clave inválida");
+  return s;
 }
 
 /** elementId de Neo4j 5: "4:uuid:número". Se valida para no pasar cualquier texto a la base. */
@@ -136,9 +155,14 @@ const RUTAS: Ruta[] = [
   },
   {
     re: /^\/api\/dominios\/([a-z0-9_]+)\/riesgo$/,
-    fn: (d, m, qs) => rankingUnidades(d, dominioDe(m[1]), {
-      limite: entero(qs.get("limite"), 50, 1, 200, "limite"), desde: entero(qs.get("desde"), 0, 0, 1_000_000, "desde"),
-    }),
+    fn: (d, m, qs) => {
+      const dom = dominioDe(m[1]);
+      return rankingUnidades(d, dom, filtrosUnidades(qs, dom.detectores.map((x) => x.id)));
+    },
+  },
+  {
+    re: /^\/api\/dominios\/([a-z0-9_]+)\/unidades\/([^/]+)$/,
+    fn: (d, m) => detalleUnidad(d, dominioDe(m[1]), validarClave(m[2])),
   },
   {
     re: /^\/api\/buscar$/,
