@@ -27,7 +27,7 @@ function aristasGano(filas: Gano[]): RelacionNeo4j[] {
   }));
 }
 
-async function leer<T = Record<string, unknown>>(driver: Driver, q: string, p: Record<string, unknown> = {}): Promise<T[]> {
+export async function leer<T = Record<string, unknown>>(driver: Driver, q: string, p: Record<string, unknown> = {}): Promise<T[]> {
   const s = driver.session({ defaultAccessMode: neo4j.session.READ });
   try {
     const r = await s.run(q, p);

@@ -99,6 +99,28 @@ button, input, select { font: inherit; }
 .aviso { background: #fff7e6; border: 1px solid #f3d9a4; border-radius: 6px; padding: 6px 8px; font-size: 12px; }
 .enlace-alerta { cursor: pointer; color: var(--acento); }
 
+/* Línea de tiempo del caso */
+.cronologia .etapas { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
+.etapa { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; color: #fff; background: var(--c, var(--baja)); white-space: nowrap; }
+.etapa.planificacion { --c: #64748b; } .etapa.convocatoria { --c: #2459c9; } .etapa.ofertas { --c: #0e7490; }
+.etapa.evaluacion { --c: #7c3aed; } .etapa.adjudicacion { --c: #15803d; } .etapa.protesta { --c: #d97706; }
+.etapa.contrato { --c: #0f766e; } .etapa.ejecucion { --c: #6b7280; } .etapa.sancion { --c: #c62828; }
+.linea { list-style: none; margin: 0 0 8px; padding: 0 0 0 16px; border-left: 2px solid var(--borde); }
+.detalle .linea > li { position: relative; margin: 0; padding: 4px 0 8px 4px; }
+.evento::before { content: ""; position: absolute; left: -22px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--baja)); border: 2px solid var(--panel); }
+.evento.planificacion { --c: #64748b; } .evento.convocatoria { --c: #2459c9; } .evento.ofertas { --c: #0e7490; }
+.evento.evaluacion { --c: #7c3aed; } .evento.adjudicacion { --c: #15803d; } .evento.protesta { --c: #d97706; }
+.evento.contrato { --c: #0f766e; } .evento.ejecucion { --c: #6b7280; } .evento.sancion { --c: #c62828; }
+.evento.hito::before { width: 12px; height: 12px; left: -24px; top: 6px; }
+.evento.hito > strong { font-size: 13.5px; }
+.evento.atencion { background: #fdecec; border-radius: 4px; padding-left: 6px; }
+.evento .cuando { display: flex; gap: 6px; align-items: center; color: var(--suave); font-size: 12px; }
+.evento > strong { display: block; }
+.evento p { margin: 2px 0 0; }
+.evento .salto { display: block; font-size: 11px; color: var(--suave); margin: -2px 0 2px; }
+.evento .docs { font-size: 12px; margin-top: 2px; }
+.evento details { margin-top: 2px; font-size: 12px; }
+
 @media (max-width: 1100px) {
   .disposicion { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-rows: minmax(320px, auto); }
   .barra { flex-wrap: wrap; }

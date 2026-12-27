@@ -13,6 +13,7 @@
  *   GET /api/riesgo/pesos
  *   GET /api/licitaciones/:ocid/riesgo
  *   GET /api/licitaciones/:ocid/reporte.md
+ *   GET /api/licitaciones/:ocid/cronologia
  *   GET /api/dominios
  *   GET /api/dominios/:id/riesgo?limite=50&desde=0&detector=L1&familias=2
  *   GET /api/dominios/:id/unidades/:clave
@@ -30,6 +31,7 @@ import {
   buscar, estadisticas, listarAlertas, obtenerAlerta, obtenerNodo, subgrafoAlerta, vecindario,
   type FiltrosAlertas,
 } from "./consultas.js";
+import { cronologiaLicitacion, type OpcionesOcds } from "./cronologia.js";
 import { archivoReporte, ranking, reporteLicitacion, reporteMarkdown, tablaPesos, type FiltrosRanking } from "../riesgo/reporte.js";
 import { ALCANCE_PLENO, FACTOR_NIVEL } from "../riesgo/puntaje.js";
 import { detalleUnidad, rankingUnidades } from "../core/calculo.js";
@@ -132,7 +134,10 @@ export function validarOcid(s: string): string {
   return s;
 }
 
-type Ruta = { re: RegExp; fn: (driver: Driver, m: RegExpMatchArray, qs: URLSearchParams) => Promise<unknown> };
+/** Lo que algunas rutas necesitan además de la base: dónde están los datos crudos de la DNCP. */
+interface Contexto { ocds: OpcionesOcds }
+
+type Ruta = { re: RegExp; fn: (driver: Driver, m: RegExpMatchArray, qs: URLSearchParams, ctx: Contexto) => Promise<unknown> };
 
 const RUTAS: Ruta[] = [
   { re: /^\/api\/salud$/, fn: async (d) => { await d.verifyConnectivity(); return { ok: true }; } },
@@ -148,6 +153,7 @@ const RUTAS: Ruta[] = [
   { re: /^\/api\/riesgo$/, fn: (d, _m, qs) => ranking(d, filtrosRanking(qs)) },
   { re: /^\/api\/riesgo\/pesos$/, fn: async () => ({ pesos: tablaPesos(), factor_nivel: FACTOR_NIVEL, alcance_pleno: ALCANCE_PLENO }) },
   { re: /^\/api\/licitaciones\/([^/]+)\/riesgo$/, fn: (d, m) => reporteLicitacion(d, validarOcid(m[1])) },
+  { re: /^\/api\/licitaciones\/([^/]+)\/cronologia$/, fn: (d, m, _qs, ctx) => cronologiaLicitacion(d, validarOcid(m[1]), ctx.ocds) },
   {
     re: /^\/api\/licitaciones\/([^/]+)\/reporte\.md$/,
     fn: async (d, m) => {
@@ -210,10 +216,13 @@ export interface OpcionesServidor {
   dirWeb: string;
   /** Archivos fuera de web/ que el visor necesita (por ejemplo, Cytoscape desde node_modules). */
   extras?: Record<string, string>;
+  /** Registros OCDS: carpeta (por omisión data/raw/dncp) y, en las pruebas, cómo descargarlos. */
+  ocds?: Partial<OpcionesOcds>;
 }
 
-export function crearServidor({ driver, dirWeb, extras = {} }: OpcionesServidor): Server {
+export function crearServidor({ driver, dirWeb, extras = {}, ocds = {} }: OpcionesServidor): Server {
   const raiz = resolve(dirWeb);
+  const ctx: Contexto = { ocds: { dir: ocds.dir ?? "data/raw/dncp", descargar: ocds.descargar } };
 
   async function estatico(ruta: string, res: ServerResponse) {
     let archivo = extras[ruta];
@@ -240,7 +249,7 @@ export function crearServidor({ driver, dirWeb, extras = {} }: OpcionesServidor)
       for (const r of RUTAS) {
         const m = ruta.match(r.re);
         if (!m) continue;
-        const datos = await r.fn(driver, m, url.searchParams);
+        const datos = await r.fn(driver, m, url.searchParams, ctx);
         if (datos === null) throw new ErrorPeticion(404, "no encontrado");
         if (datos instanceof Texto) {
           res.writeHead(200, {

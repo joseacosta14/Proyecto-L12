@@ -818,7 +818,85 @@ async function verRiesgo(ocid) {
     for (const lista of Object.values(empresas)) if (lista.length <= 6) for (const e of lista) cy.getElementById(e.elementId).addClass("senalada");
     ponerDetalle(detalleRiesgo(r, empresas));
     avisoVecinos(v);
+    cargarCronologia(ocid);
   } catch (e) { mostrarError(e); }
+}
+
+// --- Línea de tiempo del caso ------------------------------------------------------
+
+const ETAPAS = {
+  planificacion: "Planificación", convocatoria: "Convocatoria", ofertas: "Ofertas", evaluacion: "Evaluación",
+  adjudicacion: "Adjudicación", protesta: "Protestas y DNCP", contrato: "Contrato", ejecucion: "Ejecución", sancion: "Sanciones",
+};
+const fechaPy = (f) => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}`;
+const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+
+async function cargarCronologia(ocid) {
+  const caja = $("cronologia");
+  if (!caja) return;
+  try {
+    const c = await api(`/api/licitaciones/${encodeURIComponent(ocid)}/cronologia`);
+    // Si mientras tanto se abrió otro caso, no se pisa su panel.
+    if (ranking.seleccionada !== ocid || !caja.isConnected) return;
+    caja.replaceChildren(...lineaDeTiempo(c));
+  } catch (e) {
+    if (caja.isConnected) caja.replaceChildren(el("p", { class: "aviso" }, `No se pudo armar la línea de tiempo: ${e.message}`));
+  }
+}
+
+/**
+ * Por omisión se muestra el proceso hasta la primera firma de contrato (cómo se llegó a la adjudicación),
+ * más lo que pide atención. Un botón muestra también la ejecución: protestas posteriores, enmiendas, pagos.
+ */
+function lineaDeTiempo(c) {
+  const ev = c.eventos;
+  if (!ev.length) return [el("p", {}, "La DNCP no publica fechas del proceso para esta licitación.")];
+  const firma = ev.find((e) => e.etapa === "contrato" && e.hito)?.fecha ?? null;
+  const antes = (e) => !firma || e.fecha <= firma || e.atencion;
+  const despues = ev.filter((e) => !antes(e)).length;
+  const lista = el("ol", { class: "linea" });
+  const pintar = (todo) => {
+    let previa = null;
+    lista.replaceChildren(...ev.filter((e) => todo || antes(e)).map((e) => {
+      const salto = previa && e.fecha !== previa ? diasEntre(previa, e.fecha) : 0;
+      previa = e.fecha;
+      return eventoLinea(e, salto);
+    }));
+  };
+  pintar(false);
+  const etapas = [...new Set(ev.map((e) => e.etapa))];
+  const boton = despues
+    ? el("button", { class: "boton", type: "button", onclick: (b) => {
+      const todo = b.currentTarget.dataset.todo !== "1";
+      b.currentTarget.dataset.todo = todo ? "1" : "0";
+      b.currentTarget.textContent = todo ? "Ver solo hasta la firma del contrato" : `Ver también la ejecución (${despues} eventos más)`;
+      pintar(todo);
+    } }, `Ver también la ejecución (${despues} eventos más)`)
+    : null;
+  const inicio = ev.find((e) => e.etapa === "convocatoria" && e.hito)?.fecha;
+  const adj = ev.find((e) => e.etapa === "adjudicacion" && e.hito)?.fecha;
+  return [
+    c.aviso ? el("p", { class: "aviso" }, c.aviso) : null,
+    inicio && adj ? el("p", {}, `De la publicación a la adjudicación: ${plural(diasEntre(inicio, adj), "día", "días")}${firma ? `; a la firma: ${plural(diasEntre(inicio, firma), "día", "días")}` : ""}.`) : null,
+    el("p", { class: "etapas" }, etapas.map((x) => el("span", { class: `etapa ${x}` }, ETAPAS[x] ?? x))),
+    lista,
+    boton,
+    el("p", {}, el("small", {}, "Fuente: ", enlaceSeguro(c.fuente.url, "registro OCDS de la DNCP") ?? "registro OCDS de la DNCP",
+      c.fuente.descargado ? " (descargado ahora y guardado)." : ".", " Las sanciones salen del registro de proveedores.")),
+  ].filter(Boolean);
+}
+
+function eventoLinea(e, salto) {
+  const docs = e.documentos ?? [];
+  const enlaces = (xs) => xs.map((d) => el("li", {}, enlaceSeguro(d.url, d.tipo && d.tipo !== d.titulo ? `${d.tipo}: ${d.titulo}` : d.titulo) ?? d.titulo));
+  return el("li", { class: `evento ${e.etapa}${e.hito ? " hito" : ""}${e.atencion ? " atencion" : ""}` },
+    salto ? el("span", { class: "salto" }, `+${plural(salto, "día", "días")}`) : null,
+    el("div", { class: "cuando" }, el("time", { datetime: e.fecha }, fechaPy(e.fecha)), el("span", { class: `etapa ${e.etapa}` }, ETAPAS[e.etapa] ?? e.etapa)),
+    el("strong", {}, e.titulo),
+    e.detalle ? el("p", {}, e.detalle) : null,
+    docs.length && docs.length <= 3 ? el("ul", { class: "docs" }, enlaces(docs)) : null,
+    docs.length > 3 ? el("details", {}, el("summary", {}, `${docs.length} documentos`), el("ul", { class: "docs" }, enlaces(docs))) : null,
+  );
 }
 
 /** Nombre corto del detector (de /api/dominios). */
@@ -900,6 +978,8 @@ function detalleRiesgo(r, empresas = {}) {
       ? `Puesto ${fmtNum(r.posicion)} de ${fmtNum(r.total_con_puntaje)}. Señales de ${plural(r.familias.length, "familia", "familias")}: ${r.familias.map((f) => `${f} (${familia(f)})`).join(", ")}.`
       : "Ninguna señal suma puntos para esta licitación."),
     resumenHallazgos(r),
+    el("h3", {}, "Cómo se llegó a la adjudicación"),
+    el("section", { id: "cronologia", class: "cronologia" }, el("p", { class: "conteo" }, "Armando la línea de tiempo…")),
     el("h3", {}, "Qué se encontró, señal por señal"),
     r.desglose.length
       ? el("div", { class: "hallazgos" }, r.desglose.map((x) => tarjetaHallazgo(x, l, {
