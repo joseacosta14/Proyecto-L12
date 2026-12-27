@@ -303,6 +303,30 @@ function evidenciaLegible(a) {
         el("li", {}, `${fmtFecha(c.fecha)} · ${c.institucion ?? "—"} · ${c.titulo ?? c.ocid} · ${fmtGs(c.monto)} · ${TIPO[c.tipo] ?? c.tipo}`))),
     ];
   }
+  if ((a.detector === "A3" || a.detector === "A6") && Array.isArray(ev.miembros)) {
+    const lics = (l) => el("li", {}, `${fmtFecha(l.fecha)} · ${l.institucion ?? "—"} · ${l.titulo ?? l.ocid} · ${plural(l.oferentes, "oferente", "oferentes")} · ganó ${l.ganadores.map(nombreDe).join(", ") || "nadie"}`);
+    const nombres = Object.fromEntries(ev.miembros.map((m) => [m.ruc, m.razon_social ?? m.ruc]));
+    const nombreDe = (r) => nombres[r] ?? r;
+    return [
+      el("h3", {}, `Empresas del grupo (${ev.miembros.length})`),
+      el("ul", {}, ev.miembros.map((m) => el("li", {}, `${m.razon_social ?? m.ruc} · ${plural(m.victorias_unicas, "victoria", "victorias")}`))),
+      ev.externos?.length ? el("h3", {}, "Quiénes compiten desde afuera") : null,
+      ev.externos?.length ? el("ul", {}, ev.externos.slice(0, 5).map((x) => el("li", {}, `${x.razon_social ?? x.ruc} · ${plural(x.ofertas, "oferta", "ofertas")}`))) : null,
+      el("h3", {}, `Licitaciones compartidas (últimas ${ev.licitaciones.length})`),
+      el("ul", {}, ev.licitaciones.map(lics)),
+    ];
+  }
+  if (a.detector === "A4" && ev.beneficiario) {
+    return [
+      el("h3", {}, "Quién gana cuando pierde"),
+      el("ul", {}, [
+        el("li", {}, `${ev.beneficiario.razon_social ?? ev.beneficiario.ruc} · ${ev.ganadas_por_beneficiario} de ${ev.ofertas}`),
+        ...ev.otros_ganadores.map((g) => el("li", {}, `${g.razon_social ?? g.ruc} · ${g.veces}`)),
+      ]),
+      el("h3", {}, `Licitaciones que ganó ${ev.beneficiario.razon_social ?? ev.beneficiario.ruc} (${ev.licitaciones.length})`),
+      el("ul", {}, ev.licitaciones.map((l) => el("li", {}, `${fmtFecha(l.fecha)} · ${l.institucion ?? "—"} · ${l.titulo ?? l.ocid} · ${fmtGs(l.monto_adjudicado)}`))),
+    ];
+  }
   if ((a.detector === "D2" || a.detector === "D5") && Array.isArray(ev.coincidencias)) {
     const CASO = {
       comite: "en su comité de evaluación", misma_en_funciones: "en su institución, durante el cargo",

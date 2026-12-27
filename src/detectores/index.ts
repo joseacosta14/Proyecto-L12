@@ -1,6 +1,9 @@
 import { detectorA1 } from "./a1-falsa-competencia.js";
 import { detectorA2 } from "./a2-oferente-unico.js";
+import { detectorA3 } from "./a3-rotacion.js";
+import { detectorA4 } from "./a4-cobertura.js";
 import { detectorA5 } from "./a5-nodos-puente.js";
+import { detectorA6 } from "./a6-comunidades-cerradas.js";
 import { detectorB1 } from "./b1-plazo-corto.js";
 import { detectorB2 } from "./b2-excepciones.js";
 import { detectorB3 } from "./b3-fraccionamiento.js";
@@ -19,7 +22,7 @@ import type { Detector } from "./tipos.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const DETECTORES: Detector<any>[] = [
-  detectorA1, detectorA2, detectorA5,
+  detectorA1, detectorA2, detectorA3, detectorA4, detectorA5, detectorA6,
   detectorB1, detectorB2, detectorB3, detectorB4, detectorB5, detectorB6, detectorB7,
   detectorC1, detectorC2, detectorC3,
   detectorD1, detectorD2, detectorD4, detectorD5,

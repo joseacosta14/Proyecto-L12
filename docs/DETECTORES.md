@@ -2,7 +2,7 @@
 
 Una alerta **no es una acusación**. Indica que un patrón aparece en los datos, con la evidencia que lo activa y los motivos de su nivel, para que una persona decida si vale la pena investigarlo. Toda alerta debe poder explicarse leyendo sus `motivos` y su `evidencia`.
 
-Código: `src/detectores/`. Cada detector tiene una consulta Cypher que extrae los datos y una función pura (`alertaA1`, `alertasB2`, `gruposFraccionamiento`…) que asigna el nivel y escribe los motivos. Las funciones puras son las que se prueban en `test/detectores.test.ts`, `test/detectores-bc.test.ts`, `test/fase6.test.ts` y `test/fase7.test.ts`. Los umbrales son parámetros (`PARAMETROS_A1`, etc.) y cualquier cambio debe quedar anotado aquí.
+Código: `src/detectores/`. Cada detector tiene una consulta Cypher que extrae los datos y una función pura (`alertaA1`, `alertasB2`, `gruposFraccionamiento`…) que asigna el nivel y escribe los motivos. Las funciones puras son las que se prueban en `test/detectores.test.ts`, `test/detectores-bc.test.ts`, `test/fase6.test.ts`, `test/fase7.test.ts` y `test/fase8.test.ts`. Los umbrales son parámetros (`PARAMETROS_A1`, etc.) y cualquier cambio debe quedar anotado aquí.
 
 ## Reglas comunes
 
@@ -229,6 +229,51 @@ Si la persona figura como contratada y lo adjudicado es una consultoría o aseso
 - La nómina de cada entidad tiene meses faltantes. La evidencia dice cuándo falta la del mes de la adjudicación.
 - La ley de contrataciones prevé inhabilidades para funcionarios de la convocante, pero si un caso concreto está alcanzado depende del cargo y de las fechas: eso lo decide quien investiga.
 
+## Grafo de co-ofertas (A3, A4, A6)
+
+Dos empresas quedan unidas si ofertaron juntas en al menos 2 licitaciones, con un peso igual a la cantidad de licitaciones compartidas (`src/detectores/coofertas.ts`). Solo cuentan las licitaciones con 2 a 10 oferentes: en una compra de medicamentos con 80 oferentes, ofertar junto no dice nada. Quedan fuera las agrupaciones y los llamados de consultores individuales, donde varias personas se postulan a cada uno y que se repitan entre ellas es lo esperable.
+
+- **Comunidades:** Louvain de Neo4j GDS sobre ese grafo, proyectado en memoria en cada corrida y borrado al terminar (concurrencia 1, reproducible). Con 2024–2026: unas 2.300 empresas en el grafo de co-ofertas y unas 100 comunidades. Las más grandes son mercados, no grupos: 22 aseguradoras, o decenas de personas que compiten en llamados de docentes o profesionales. Por eso A3 y A6 miran solo grupos de hasta 8 empresas.
+- **Mismas empresas con varios identificadores:** las extranjeras no tienen RUC y la DNCP les da varios ("E-00016351", "CMA-SMALL-SYSTEMS-AKTIEBOLAG"), con el nombre escrito distinto. Sin unirlas, una empresa "competía" consigo misma. Se unen los identificadores que no son RUC paraguayo y cuyas tres primeras palabras del nombre coinciden; los RUC paraguayos nunca se unen.
+- **Vínculos entre miembros:** el mismo criterio que A1 (teléfono, email o titular que usan hasta 5 empresas, dirección que usan hasta 3).
+- **Concentración:** un grupo se concentra en una institución si ella tiene al menos 60 % de sus licitaciones compartidas. Los grupos repartidos en muchas instituciones suelen ser mercados con pocos proveedores en el país (oxígeno medicinal, explosivos, alcohol absoluto).
+
+## A3 · Rotación de ganadores
+
+**Sujeto:** la empresa del grupo que más ganó; involucra a todo el grupo. **Patrón:** las mismas empresas se presentan juntas y se turnan para ganar. La rotación se mide en las licitaciones compartidas **con un solo ganador**: en las de varios lotes, que ganen varias es lo normal.
+
+Se alerta si el grupo (2 a 8 empresas) comparte 4 licitaciones de un solo ganador o más, los miembros ganan al menos 80 % de ellas, al menos dos miembros ganan 2 veces o más y ninguno se lleva más del 75 % de las victorias.
+
+| Nivel | Regla |
+|---|---|
+| alta | Dos miembros comparten un contacto poco común, o 8 licitaciones o más con cerramiento de 85 % o más y el grupo concentrado en una institución |
+| media | 6 licitaciones o más, o el grupo concentrado en una institución |
+| baja | El resto |
+
+## A4 · Ofertas de cobertura
+
+**Sujeto:** la empresa que pierde; involucra a la que gana. **Patrón:** una empresa oferta seguido, casi nunca gana, y cuando pierde suele ganar la misma otra empresa (el "beneficiario"). La versión clásica, el perdedor que oferta siempre un porcentaje fijo sobre el ganador, necesita los montos ofertados, que el OCDS casi nunca trae (62 de 72.385 ofertas).
+
+Se alerta si ofertó 6 veces o más (en las licitaciones del grafo de co-ofertas), ganó a lo sumo el 10 %, y el beneficiario ganó al menos 4 de sus licitaciones y al menos la mitad de sus ofertas.
+
+| Nivel | Regla |
+|---|---|
+| alta | Comparte un contacto poco común con el beneficiario, o nunca ganó y el beneficiario ganó 75 % o más de sus ofertas en 8 ofertas o más |
+| media | Nunca ganó, o el beneficiario ganó 60 % o más de sus ofertas |
+| baja | El resto |
+
+## A6 · Comunidad cerrada
+
+**Sujeto:** la empresa del grupo que más ganó; involucra a todo el grupo. **Patrón:** una comunidad de Louvain de 3 a 8 empresas que ofertaron juntas (al menos dos) en 5 licitaciones o más, donde las ofertas del grupo son al menos 80 % de las de esas licitaciones (cerramiento) y al menos 70 % de las ofertas de los miembros son en ellas (exclusividad: casi no compiten en otro lado).
+
+| Nivel | Regla |
+|---|---|
+| alta | Dos miembros comparten un contacto poco común, o el grupo se concentra en una institución con 8 licitaciones o más y cerramiento de 90 % o más |
+| media | El grupo se concentra en una institución, o cerramiento de 90 % o más |
+| baja | El resto: repartido en varias instituciones, puede ser un mercado con pocos proveedores |
+
+**Límites de A3, A4 y A6:** son agrupaciones estadísticas sobre quién oferta con quién, no prueban un acuerdo. Un municipio chico puede tener solo tres contratistas de empedrado; un insumo especializado, solo cinco proveedores en el país. Lo que hay que mirar es si las ofertas perdedoras son serias, si los precios bajan cuando entra alguien de afuera y si los miembros tienen dueños o domicilios en común.
+
 ## D2, D4 y D5 · Declaraciones juradas de intereses
 
 Los tres parten de las declaraciones juradas de intereses (DJCI, Ley 7089/2023) de la Contraloría, cargadas con `npm run ingest:djci` ([FUENTES.md](FUENTES.md)). En ellas, cada funcionario declara sus cargos públicos con fechas y sus vínculos con empresas: propios (socio, director, empleado…) o de familiares. Las empresas se unen **por razón social exacta y única**, porque el portal oculta los RUC; una persona que además es proveedor persona física se une por cédula (vínculo "titular"). La lógica común está en `src/detectores/declaraciones.ts`.
@@ -347,6 +392,23 @@ Ajustes hechos al ver los resultados:
 - **D1:** el llamado MOPC 78/2024 de consultores individuales del Banco Mundial adjudicó a cuatro personas que ya cobraban como consultores contratados del MOPC: la adjudicación y la nómina son el mismo contrato. Esos llamados bajan un nivel.
 - **Cruce de entidades:** el nivel 30 de la SFP (municipalidades) se cruzaba por departamento; ver [FUENTES.md](FUENTES.md).
 
+## Cuarta corrida (2026-12-27, Fase 8, datos 2024–2026)
+
+Los tres detectores nuevos corren en unos 9 s en total (la carga de las licitaciones y la proyección de GDS se repiten en cada uno).
+
+| Detector | Alertas | Alta | Media | Baja | Notas |
+|---|---|---|---|---|---|
+| A3 | 7 | 2 | 5 | 0 | Las dos altas: contratistas de empedrado que se turnan en una sola municipalidad (Iruña: 4 empresas, 15 licitaciones, todas ganadas por el grupo; Gral. Francisco Caballero Álvarez: un par, 12 y 4 victorias) |
+| A4 | 27 | 11 | 13 | 3 | Sobre todo personas físicas que pierden siempre contra el mismo contratista en obras municipales |
+| A6 | 17 | 4 | 9 | 4 | Altas: Iruña, y tres mercados de pocos proveedores (explosivos del Ministerio de Defensa, alcohol absoluto de PETROPAR, oxígeno medicinal de Salud) |
+
+Ajustes hechos al ver los resultados:
+- Las comunidades grandes (aseguradoras, docentes y profesionales que se postulan juntos) daban casi todas las alertas: A3 y A6 quedaron en grupos de hasta 8 empresas y se sacaron los llamados de consultores individuales.
+- La rotación se medía con todas las licitaciones; en las de varios lotes todos ganan algo. Ahora solo cuentan las de un único ganador.
+- Una misma empresa extranjera con varios identificadores aparecía como su propia "cobertura": ver arriba.
+- Contar instituciones dejaba en nivel bajo a grupos que hacen casi todo en un municipio y algo en los vecinos. Ahora se mira la parte de la institución principal.
+- Los tres mercados de pocos proveedores en nivel alto son lo esperable según las reglas, pero pueden ser legítimos: los motivos lo aclaran y hay que compararlos con el rubro.
+
 ## Pendiente
 
 - Tabla de códigos de localidad: la ciudad `"1000"` en lugar de "Asunción" separa direcciones iguales (falso negativo en A1 y A5).
@@ -356,4 +418,6 @@ Ajustes hechos al ver los resultados:
 - D1 para sociedades: necesita socios o representantes con cédula (registro de proveedores de la DNCP o Registro Público de Comercio). La Fase 7 cubre en parte a los funcionarios que declararon su vínculo con una sociedad (D5).
 - D3: aportes de campaña del TSJE.
 - D2: completar la lista de PEP con las autoridades electas del TSJE, para incluir a quienes no presentaron la DJCI.
+- A4 con montos ofertados (el "porcentaje fijo sobre el ganador"): necesita una fuente con los montos de las ofertas perdedoras.
+- Centralidad (PageRank, intermediación) sobre el grafo de co-ofertas como evidencia adicional en A5 y A6.
 - B7 cuenta todas las protestas; varias señales B juntas sobre una misma licitación se combinarán en el puntaje de la Fase 9.

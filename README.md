@@ -2,7 +2,7 @@
 
 Proyecto-L12: proyecto de tesis para la creación de un sistema de transparencia.
 
-Modela las contrataciones públicas de Paraguay (datos abiertos OCDS de la DNCP) como un grafo en Neo4j para detectar **señales de riesgo** explicables: falsa competencia, oferente único recurrente, nodos puente, plazos cortos, fraccionamiento, ampliaciones sobre el tope, concentración del gasto, proveedores sancionados, funcionarios que le venden a su propia entidad, personas expuestas políticamente vinculadas a proveedores y conflictos de interés declarados por integrantes de comités de evaluación. El sistema no declara fraude: cada alerta muestra su evidencia y su fuente para que una persona la investigue.
+Modela las contrataciones públicas de Paraguay (datos abiertos OCDS de la DNCP) como un grafo en Neo4j para detectar **señales de riesgo** explicables: falsa competencia, oferente único recurrente, rotación de ganadores, ofertas de cobertura, comunidades cerradas, nodos puente, plazos cortos, fraccionamiento, ampliaciones sobre el tope, concentración del gasto, proveedores sancionados, funcionarios que le venden a su propia entidad, personas expuestas políticamente vinculadas a proveedores y conflictos de interés declarados por integrantes de comités de evaluación. El sistema no declara fraude: cada alerta muestra su evidencia y su fuente para que una persona la investigue.
 
 - Especificación: [claude.md](claude.md)
 - Hoja de ruta, fuentes y detectores: [docs/ROADMAP.md](docs/ROADMAP.md)
@@ -53,7 +53,7 @@ Si se cargan nuevos años del OCDS, hay que volver a correr `ingest:sfp` e `inge
 
 ```bash
 npm run detect                    # todos los detectores
-npm run detect -- --solo B3,D1    # solo algunos (A1, A2, A5, B1 a B7, C1 a C3, D1, D2, D4, D5)
+npm run detect -- --solo B3,D1    # solo algunos (A1 a A6, B1 a B7, C1 a C3, D1, D2, D4, D5)
 npm run detect -- --sin-guardar   # sin escribir (:Alerta) en el grafo
 ```
 

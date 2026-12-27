@@ -94,6 +94,6 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | 5 | Detectores B (proceso y precio), C1 y C2 | ✅ ver [DETECTORES.md](DETECTORES.md); B4 por ítem pendiente; C3 pasa a la Fase 6 |
 | 6 | Fuentes SET, SFP y sanciones; detectores D1 y C3 | ✅ ver [FUENTES.md](FUENTES.md); faltan las sanciones reales (sitio de la DNCP inaccesible) |
 | 7 | Fuentes TSJE y Contraloría; detectores D2 a D5 | ✅ Contraloría (DJCI) y detectores D2, D4 y D5, ver [DETECTORES.md](DETECTORES.md); TSJE bloqueado, D3 pendiente |
-| 8 | GDS: comunidades, centralidad, rotación (A3, A4, A6) | |
+| 8 | GDS: comunidades, centralidad, rotación (A3, A4, A6) | ✅ A3, A4 y A6 con Louvain sobre co-ofertas, ver [DETECTORES.md](DETECTORES.md); centralidad pendiente |
 | 9 | Puntaje de riesgo explicable, calibración y reportes por licitación | |
 | 10 | Generalización del core para otros dominios (AML) | |
