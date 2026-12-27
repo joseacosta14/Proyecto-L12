@@ -1,5 +1,7 @@
 # Motor de Grafos para Auditoría de Contrataciones Públicas (DNCP)
 
+Proyecto-L12: proyecto de tesis para la creación de un sistema de transparencia.
+
 Modela las contrataciones públicas de Paraguay (datos abiertos OCDS de la DNCP) como un grafo en Neo4j para detectar **señales de riesgo** explicables: falsa competencia, oferente único recurrente, nodos puente, conflictos de interés. El sistema no declara fraude: cada alerta muestra su evidencia y su fuente para que una persona la investigue.
 
 - Especificación: [claude.md](claude.md)
