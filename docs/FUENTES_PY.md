@@ -16,7 +16,7 @@ El puntaje mejora de tres formas distintas, y cada fuente aporta a una o más de
 |---|---|---|---|---|
 | 1 | Abogacía del Tesoro: socios, directivos y beneficiarios finales | ✅ CSV abiertos | Cruces por cédula, señales nuevas (A1, D1 para sociedades, D5) | Bajado a `data/raw/abogacia/` |
 | 1 | Ministerio de Hacienda: obligaciones y pagos por RUC y por llamado | ✅ API, usuario anónimo | Señal nueva (pagado frente a adjudicado), historia de D1 | Probado, sin cargar |
-| 1 | DNCP: proveedores sancionados | ❌ el sitio no responde desde aquí | Calibración, C3 | Carga desde CSV lista |
+| 1 | DNCP: proveedores sancionados | ✅ API v3 sin token (`search/suppliers?details.sanctions.type=…`), desde el 2026-12-27 | Calibración, C3 | Cargadas: 2.427 sanciones de 1.514 proveedores (`data/raw/dncp/sanciones/`) |
 | 2 | Hacienda: nómina de funcionarios desde 2013 | ✅ API anónima | D1 antes de 2024 (la SFP cubre 2024–2026) | Probado, sin cargar |
 | 2 | Congreso: legisladores actuales e históricos | ✅ datos.congreso.gov.py, también vía OpenSanctions | PEP sin depender del TSJE (D2, D4) | Sin cargar |
 | 2 | OpenSanctions: sanciones internacionales, inhabilitados de bancos multilaterales, PEP | ✅ descarga en bloque (uso no comercial) | AML (L6), proveedores inhabilitados por el BID y el Banco Mundial | Sin cargar |
