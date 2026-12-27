@@ -1,0 +1,252 @@
+/**
+ * D1 · Funcionario proveedor.
+ *
+ * Un proveedor persona física figura en la nómina de la SFP de la misma
+ * entidad que le adjudica. Las inhabilidades de la ley de contrataciones
+ * alcanzan a los funcionarios de la convocante, y aunque no haya
+ * inhabilidad, es un conflicto de interés que alguien tiene que mirar.
+ *
+ * El cruce es por cédula: el RUC de una persona física es su cédula más el
+ * dígito verificador. El nombre se usa solo para confirmar: si no coincide,
+ * puede ser un error de carga y el nivel baja.
+ *
+ * Solo cubre personas físicas. Los socios y representantes de empresas no
+ * están en los datos abiertos, así que un funcionario que contrata a través
+ * de una sociedad no aparece aquí.
+ *
+ * Niveles, por adjudicación:
+ * - alta: figuraba en la nómina de la entidad convocante el mes de la adjudicación.
+ * - media: figuró en esa entidad dentro de `mesesCercania` meses de la adjudicación,
+ *   pero no ese mes (entró después, salió antes, o la entidad no publicó esa nómina).
+ * - baja: ese mes figuraba en la nómina de otra entidad pública.
+ * La alerta toma el nivel más alto de sus adjudicaciones.
+ */
+import type { Session } from "neo4j-driver";
+import { normalizeName } from "../etl/normalize.js";
+import { nombreSetNormalizado } from "../etl/fuentes/set.js";
+import type { Alerta, Detector, Nivel } from "./tipos.js";
+import { ADJUDICACION_CANCELADA, bajarNivel, fmtGs } from "./umbrales.js";
+
+export interface ParametrosD1 {
+  /** Distancia en meses para el nivel medio (antes o después de figurar en la nómina). */
+  mesesCercania: number;
+  /** Para el nivel bajo (otra entidad), monto mínimo adjudicado en el mes, en guaraníes. */
+  montoMinimoOtraEntidad: number;
+}
+
+export const PARAMETROS_D1: ParametrosD1 = {
+  mesesCercania: 12,
+  montoMinimoOtraEntidad: 0,
+};
+
+export interface VinculoD1 {
+  codigo: string;
+  entidad: string | null;
+  meses: string[];
+  cargos: string[];
+  estados: string[];
+  nombre_sfp: string | null;
+  /** Meses en que la SFP publicó la nómina de esa entidad. */
+  meses_entidad: string[];
+}
+
+export interface AdjudicacionD1 {
+  ocid: string;
+  titulo: string | null;
+  institucion: string | null;
+  /** Entidades de la SFP de la institución convocante (vacío si no se pudo unir). */
+  codigos: string[];
+  fecha: string;
+  monto: number | null;
+}
+
+export interface FilaD1 {
+  elementId: string;
+  ruc: string;
+  razon_social: string | null;
+  razon_social_set: string | null;
+  documento: string;
+  nombre_persona: string | null;
+  vinculos: VinculoD1[];
+  adjudicaciones: AdjudicacionD1[];
+  fuentes: string[];
+}
+
+export type TipoCoincidencia = "misma_entidad_en_funciones" | "misma_entidad_cerca" | "otra_entidad_en_funciones";
+
+export interface CoincidenciaD1 extends AdjudicacionD1 {
+  tipo: TipoCoincidencia;
+  mes: string;
+  entidad: string | null;
+  cargos: string[];
+  estados: string[];
+  /** Meses entre la adjudicación y el mes más cercano en la nómina (0 si figuraba ese mes). */
+  distancia_meses: number;
+  /** La SFP no publicó la nómina de la entidad el mes de la adjudicación. */
+  sin_nomina_ese_mes: boolean;
+}
+
+const NIVEL_TIPO: Record<TipoCoincidencia, Nivel> = {
+  misma_entidad_en_funciones: "alta",
+  misma_entidad_cerca: "media",
+  otra_entidad_en_funciones: "baja",
+};
+
+export function mesesEntre(a: string, b: string): number {
+  const [ya, ma] = a.split("-").map(Number), [yb, mb] = b.split("-").map(Number);
+  return Math.abs((ya * 12 + ma) - (yb * 12 + mb));
+}
+
+/** Clasifica cada adjudicación según el vínculo de la persona con la entidad convocante ese mes. */
+export function coincidencias(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): CoincidenciaD1[] {
+  const out: CoincidenciaD1[] = [];
+  for (const a of f.adjudicaciones) {
+    const mes = a.fecha.slice(0, 7);
+    const propios = f.vinculos.filter((v) => a.codigos.includes(v.codigo));
+    let mejor: CoincidenciaD1 | null = null;
+    for (const v of propios) {
+      const dist = Math.min(...v.meses.map((m) => mesesEntre(m, mes)));
+      if (dist > p.mesesCercania) continue;
+      const c: CoincidenciaD1 = {
+        ...a, mes, entidad: v.entidad, cargos: v.cargos, estados: v.estados,
+        tipo: dist === 0 ? "misma_entidad_en_funciones" : "misma_entidad_cerca",
+        distancia_meses: dist, sin_nomina_ese_mes: !v.meses_entidad.includes(mes),
+      };
+      if (!mejor || c.distancia_meses < mejor.distancia_meses) mejor = c;
+    }
+    if (!mejor && (a.monto ?? 0) >= p.montoMinimoOtraEntidad) {
+      const otra = f.vinculos.find((v) => !a.codigos.includes(v.codigo) && v.meses.includes(mes));
+      if (otra) {
+        mejor = {
+          ...a, mes, entidad: otra.entidad, cargos: otra.cargos, estados: otra.estados,
+          tipo: "otra_entidad_en_funciones", distancia_meses: 0, sin_nomina_ese_mes: false,
+        };
+      }
+    }
+    if (mejor) out.push(mejor);
+  }
+  return out;
+}
+
+/** Palabras en común entre dos nombres de persona (sin tildes ni partículas). */
+export function nombresCoinciden(a: string | null | undefined, b: string | null | undefined): boolean {
+  const particulas = new Set(["DE", "DEL", "LA", "LOS", "Y", "VDA"]);
+  const pal = (s: string | null | undefined) => new Set(normalizeName(s).split(" ").filter((w) => w.length > 1 && !particulas.has(w)));
+  const x = pal(a), y = pal(b);
+  if (!x.size || !y.size) return false;
+  let comunes = 0;
+  for (const w of x) if (y.has(w)) comunes++;
+  return comunes >= Math.min(2, x.size, y.size);
+}
+
+/** Llamados para contratar consultores individuales (la licitación es la contratación de la persona). */
+export const CONSULTOR_INDIVIDUAL = /consultor(?:es|a|as)?\s+individual|consultor[ií]a\s+individual/i;
+/** Servicios que puede prestar una persona contratada: consultoría, asesoría. */
+export const SERVICIO_PERSONAL = /consultor|asesor/i;
+
+const periodo = (meses: string[]) => (meses.length ? `${meses[0]} a ${meses[meses.length - 1]}` : "sin meses");
+
+/** Convierte una fila del grafo en una alerta (o null si ninguna adjudicación coincide). Función pura. */
+export function alertaD1(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): Alerta | null {
+  const cs = coincidencias(f, p).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  if (!cs.length) return null;
+
+  const orden: TipoCoincidencia[] = ["misma_entidad_en_funciones", "misma_entidad_cerca", "otra_entidad_en_funciones"];
+  const principal = orden.find((t) => cs.some((c) => c.tipo === t))!;
+  let nivel: Nivel = NIVEL_TIPO[principal];
+  const deTipo = cs.filter((c) => c.tipo === principal);
+  const monto = deTipo.reduce((s, c) => s + (c.monto ?? 0), 0);
+  const entidades = [...new Set(deTipo.map((c) => c.entidad ?? "entidad sin nombre"))];
+  const nombre = f.razon_social ?? f.nombre_persona ?? f.ruc;
+
+  const motivos: string[] = [];
+  if (principal === "misma_entidad_en_funciones") {
+    motivos.push(`${nombre} (cédula ${f.documento}) figura en la nómina de la SFP de ${entidades.join(", ")} el mismo mes en que esa entidad le adjudicó: ${deTipo.length} adjudicación(es) por ${fmtGs(monto)}.`);
+  } else if (principal === "misma_entidad_cerca") {
+    const d = Math.min(...deTipo.map((c) => c.distancia_meses));
+    motivos.push(`${nombre} (cédula ${f.documento}) figuró en la nómina de la SFP de ${entidades.join(", ")} a ${d} mes(es) de una adjudicación de esa entidad: ${deTipo.length} adjudicación(es) por ${fmtGs(monto)}.`);
+    if (deTipo.some((c) => c.sin_nomina_ese_mes)) {
+      motivos.push("Para algún mes de adjudicación la SFP no tiene la nómina de esa entidad: puede que sí figurara y falte el dato.");
+    }
+  } else {
+    motivos.push(`${nombre} (cédula ${f.documento}) figuraba en la nómina de ${entidades.join(", ")} cuando otra entidad le adjudicó ${deTipo.length} vez/veces por ${fmtGs(monto)}. No es la convocante: un funcionario puede vender a otras entidades, pero conviene revisar el caso.`);
+  }
+  const vinc = f.vinculos.filter((v) => deTipo.some((c) => c.entidad === v.entidad));
+  for (const v of vinc) {
+    motivos.push(`Nómina de ${v.entidad ?? v.codigo}: ${periodo(v.meses)} (${v.meses.length} mes(es)), ${v.estados.join("/").toLowerCase() || "vínculo sin dato"}${v.cargos.length ? `, cargo ${v.cargos.slice(0, 3).join("; ")}` : ""}.`);
+  }
+
+  // La licitación puede ser la misma contratación que figura en la nómina: los consultores
+  // individuales (por ejemplo, de proyectos con el Banco Mundial) se contratan por la DNCP y
+  // cobran como personal contratado.
+  const individuales = deTipo.filter((c) => CONSULTOR_INDIVIDUAL.test(c.titulo ?? ""));
+  const contratado = vinc.some((v) => v.estados.includes("CONTRATADO"));
+  if (principal !== "otra_entidad_en_funciones" && individuales.length === deTipo.length) {
+    nivel = bajarNivel(nivel);
+    motivos.push("Es una contratación de consultores individuales: la adjudicación y la nómina pueden ser el mismo contrato. Revisar si la persona ya trabajaba en la entidad antes del llamado.");
+  } else if (principal !== "otra_entidad_en_funciones" && contratado && deTipo.some((c) => SERVICIO_PERSONAL.test(c.titulo ?? ""))) {
+    motivos.push("Figura como contratado y lo adjudicado es una consultoría o asesoría: puede ser el mismo servicio registrado en las dos fuentes, o un doble pago por la misma tarea.");
+  }
+
+  const nombresSfp = [...new Set(f.vinculos.map((v) => v.nombre_sfp).filter((n): n is string => !!n))];
+  const nombreSet = f.razon_social_set ? nombreSetNormalizado(f.razon_social_set) : null;
+  const coincide = nombresSfp.some((n) => nombresCoinciden(n, f.nombre_persona ?? f.razon_social) || (nombreSet && nombresCoinciden(n, nombreSet)));
+  if (!coincide) {
+    nivel = bajarNivel(nivel);
+    motivos.push(`La cédula coincide pero el nombre no (${nombresSfp.join(" / ") || "sin nombre en la SFP"} en la SFP, ${f.nombre_persona ?? f.razon_social ?? "sin nombre"} en la DNCP): puede ser un error de carga.`);
+  } else {
+    motivos.push(`El nombre coincide en la DNCP${nombreSet ? ", la SET" : ""} y la SFP.`);
+  }
+
+  const { elementId, fuentes, vinculos, adjudicaciones, ...resto } = f;
+  return {
+    id: `D1:${f.ruc}`,
+    detector: "D1",
+    titulo: `Funcionario proveedor: ${nombre}`,
+    nivel,
+    motivos,
+    sujeto: { tipo: "Empresa", clave: f.ruc, elementId },
+    involucra: [f.ruc],
+    evidencia: {
+      ...resto,
+      vinculos: vinculos.map(({ meses_entidad, ...v }) => ({ ...v, desde: v.meses[0] ?? null, hasta: v.meses[v.meses.length - 1] ?? null })),
+      coincidencias: cs.slice(0, 40),
+      total_coincidencias: cs.length,
+    },
+    fuentes,
+  };
+}
+
+const QUERY = `
+MATCH (p:Persona)-[:ES_TITULAR_DE]->(e:Empresa)
+WHERE (p)-[:TRABAJA_EN]->(:EntidadPublica)
+CALL (p) {
+  MATCH (p)-[t:TRABAJA_EN]->(ep:EntidadPublica)
+  RETURN collect({codigo: ep.codigo, entidad: coalesce(ep.nombre_sfp, ep.nombre), meses: t.meses, cargos: t.cargos,
+                  estados: t.estados, nombre_sfp: t.nombre_sfp, meses_entidad: coalesce(ep.meses_sfp, [])}) AS vinculos,
+         collect(DISTINCT t.fuente) AS fuentes_sfp
+}
+CALL (e) {
+  MATCH (e)-[r:ADJUDICADA_EN]->(a:Adjudicacion)<-[:TIENE_ADJUDICACION]-(l:Licitacion)<-[:CONVOCA]-(i:Institucion)
+  WHERE a.fecha_adjudicacion IS NOT NULL AND NOT coalesce(a.estado, '') IN $canceladas
+  OPTIONAL MATCH (i)-[:PERTENECE_A]->(epi:EntidadPublica)
+  WITH l, i, collect(DISTINCT epi.codigo) AS codigos, min(a.fecha_adjudicacion) AS fecha, sum(r.monto) AS monto
+  RETURN collect({ocid: l.ocid, titulo: l.titulo, institucion: i.nombre, codigos: codigos,
+                  fecha: toString(fecha), monto: monto}) AS adjudicaciones
+}
+WITH p, e, vinculos, fuentes_sfp, adjudicaciones WHERE size(adjudicaciones) > 0
+RETURN elementId(e) AS elementId, e.ruc AS ruc, e.razon_social AS razon_social, e.razon_social_set AS razon_social_set,
+       p.documento AS documento, p.nombre_normalizado AS nombre_persona, vinculos, adjudicaciones,
+       [x IN [e.fuente, e.fuente_set] + fuentes_sfp WHERE x IS NOT NULL] AS fuentes
+`;
+
+export const detectorD1: Detector<ParametrosD1> = {
+  id: "D1",
+  nombre: "Funcionario proveedor",
+  descripcion: "Proveedor persona física que figura en la nómina de la SFP de la entidad que le adjudica (cruce por cédula).",
+  parametros: PARAMETROS_D1,
+  async ejecutar(session: Session, p: ParametrosD1) {
+    const r = await session.run(QUERY, { canceladas: ADJUDICACION_CANCELADA });
+    return r.records.map((rec) => alertaD1(rec.toObject() as FilaD1, p)).filter((a): a is Alerta => a !== null);
+  },
+};

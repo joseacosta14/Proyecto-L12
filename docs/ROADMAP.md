@@ -17,10 +17,10 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 |---|---|---|---|---|
 | 1 | **DNCP – OCDS** (vía OCP Data Registry) | Llamados, ofertas, adjudicaciones, contratos, enmiendas, partes | Núcleo del grafo | ✅ 2024–2026 |
 | 2 | **DNCP – Proveedores (SIPE)** | Registro de proveedores, posiblemente representantes y socios | `:Persona`-`:Empresa` | ❓ |
-| 3 | **DNCP – Sanciones** | Proveedores inhabilitados o amonestados | Adjudicación a sancionados | ❓ |
-| 4 | **DNCP – Protestas y reclamos** | Impugnaciones de llamados | Señal de proceso disputado | ❓ |
-| 5 | **SET – Listado de RUC** | RUC, DV y razón social oficiales | Normalizar y deduplicar empresas | ❓ |
-| 6 | **SFP – Nómina de funcionarios** | Funcionarios por institución, cargo y salario | Conflicto de interés (funcionario = proveedor) | ❓ |
+| 3 | **DNCP – Sanciones** | Proveedores inhabilitados o amonestados | Adjudicación a sancionados | ⏳ carga desde CSV lista; el sitio de la DNCP no responde ([FUENTES.md](FUENTES.md)) |
+| 4 | **DNCP – Protestas y reclamos** | Impugnaciones de llamados | Señal de proceso disputado | ✅ vienen en el OCDS (`complaints`, detector B7) |
+| 5 | **SET – Listado de RUC** | RUC, DV, razón social y estado (hoy DNIT; sin fecha de constitución) | Normalizar y verificar empresas | ✅ listado del 2026-12-01 |
+| 6 | **SFP – Nómina de funcionarios** | Funcionarios por entidad, mes y cargo (con cédula) | Conflicto de interés (funcionario = proveedor) | ✅ 2024-01 a 2026-11 |
 | 7 | **Contraloría – Declaraciones juradas** | Bienes y participaciones societarias de funcionarios | Vínculos funcionario-empresa | ❓ |
 | 8 | **TSJE – Autoridades electas y candidatos** | Personas expuestas políticamente (PEP) | Influencia política | ❓ |
 | 9 | **TSJE – Financiamiento político** | Aportantes a campañas y partidos | Donante que luego gana contratos | ❓ |
@@ -32,11 +32,11 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 ## Modelo de grafo ampliado (además de claude.md)
 
 - `(:Contrato)` con `(:Licitacion)-[:GENERA_CONTRATO]->(:Contrato)` y `(:Contrato)-[:TIENE_ENMIENDA]->(:Enmienda {fecha, monto_nuevo})`
-- `(:Persona)-[:TRABAJA_EN {cargo, desde, hasta}]->(:Institucion)` (SFP)
+- `(:Persona)-[:TRABAJA_EN {meses, desde, hasta, cargos, estados}]->(:EntidadPublica)` (SFP) y `(:Institucion)-[:PERTENECE_A]->(:EntidadPublica)` por código PGN y nombre (ver [FUENTES.md](FUENTES.md))
 - `(:Persona)-[:CARGO_ELECTIVO {cargo, partido, periodo}]->(:Organo)` (TSJE)
 - `(:Persona|Empresa)-[:APORTO_A {monto, fecha}]->(:Partido|Candidatura)` (TSJE)
 - `(:Persona)-[:DECLARA_PARTICIPACION]->(:Empresa)` (Contraloría)
-- `(:Empresa)-[:SANCIONADA {tipo, desde, hasta}]->(:Sancion)` (DNCP)
+- `(:Empresa)-[:SANCIONADA]->(:Sancion {tipo, desde, hasta, resolucion})` (DNCP)
 - `(:Pago)` vinculado a `:Contrato` (Hacienda)
 - Cada nodo y cada relación llevan `fuente` y `fecha_extraccion` para trazabilidad.
 
@@ -92,7 +92,7 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | 3 | Detectores A1, A2, A5 (los de claude.md) | ✅ ver [DETECTORES.md](DETECTORES.md) |
 | 4 | API REST y visor Cytoscape.js | ✅ `npm run api` (ver README) |
 | 5 | Detectores B (proceso y precio), C1 y C2 | ✅ ver [DETECTORES.md](DETECTORES.md); B4 por ítem pendiente; C3 pasa a la Fase 6 |
-| 6 | Fuentes SET, SFP y sanciones; detectores D1 y C3 | |
+| 6 | Fuentes SET, SFP y sanciones; detectores D1 y C3 | ✅ ver [FUENTES.md](FUENTES.md); faltan las sanciones reales (sitio de la DNCP inaccesible) |
 | 7 | Fuentes TSJE y Contraloría; detectores D2 a D5 | |
 | 8 | GDS: comunidades, centralidad, rotación (A3, A4, A6) | |
 | 9 | Puntaje de riesgo explicable, calibración y reportes por licitación | |

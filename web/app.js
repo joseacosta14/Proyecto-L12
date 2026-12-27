@@ -10,14 +10,18 @@ const COLORES = {
   Persona: "#d0477f",
   Contacto: "#d97706",
   Direccion: "#8a6d3b",
+  EntidadPublica: "#5b6b7f",
+  Sancion: "#c62828",
 };
 const NOMBRES = {
   Licitacion: "Licitación", Empresa: "Empresa", Institucion: "Institución",
   Persona: "Persona", Contacto: "Contacto", Direccion: "Dirección",
+  EntidadPublica: "Entidad (SFP)", Sancion: "Sanción",
 };
 const ARISTAS = {
   OFERTO_EN: "ofertó", GANO: "ganó", CONVOCA: "convoca", COMPARTE_CONTACTO: "usa",
   UBICADA_EN: "ubicada en", ES_TITULAR_DE: "titular de",
+  TRABAJA_EN: "en nómina de", PERTENECE_A: "es", SANCIONADA: "sancionada",
 };
 const POR_PAGINA = 50;
 
@@ -117,6 +121,11 @@ const cy = cytoscape({
       selector: "edge[tipo = 'COMPARTE_CONTACTO'], edge[tipo = 'UBICADA_EN'], edge[tipo = 'ES_TITULAR_DE']",
       style: { "line-color": "#d97706", "target-arrow-color": "#d97706", "line-style": "dashed", width: 2 },
     },
+    { selector: "edge[tipo = 'TRABAJA_EN']", style: { "line-color": "#d0477f", "target-arrow-color": "#d0477f", width: 2.5 } },
+    { selector: "edge[tipo = 'PERTENECE_A']", style: { "line-color": "#5b6b7f", "target-arrow-color": "#5b6b7f", "line-style": "dotted", width: 2 } },
+    { selector: "edge[tipo = 'SANCIONADA']", style: { "line-color": "#c62828", "target-arrow-color": "#c62828", width: 2.5 } },
+    { selector: "node[tipo = 'EntidadPublica']", style: { shape: "round-rectangle", width: 26, height: 26 } },
+    { selector: "node[tipo = 'Sancion']", style: { shape: "octagon", width: 24, height: 24 } },
   ],
 });
 
@@ -280,6 +289,27 @@ function evidenciaLegible(a) {
         el("li", {}, `${e.razon_social ?? e.ruc} · ganó ${plural(e.licitaciones_ganadas, "licitación", "licitaciones")}`))),
     ];
   }
+  if (a.detector === "D1" && Array.isArray(ev.coincidencias)) {
+    const TIPO = { misma_entidad_en_funciones: "en la nómina ese mes", misma_entidad_cerca: "cerca de la nómina", otra_entidad_en_funciones: "funcionario de otra entidad" };
+    return [
+      el("h3", {}, `Nómina de la SFP (${ev.vinculos.length})`),
+      el("ul", {}, ev.vinculos.map((v) =>
+        el("li", {}, `${v.entidad ?? v.codigo} · ${v.desde} a ${v.hasta} (${plural(v.meses.length, "mes", "meses")}) · ${v.estados.join("/").toLowerCase()} · ${v.cargos.slice(0, 2).join("; ")}`))),
+      el("h3", {}, `Adjudicaciones que coinciden (${ev.total_coincidencias})`),
+      el("ul", {}, ev.coincidencias.map((c) =>
+        el("li", {}, `${fmtFecha(c.fecha)} · ${c.institucion ?? "—"} · ${c.titulo ?? c.ocid} · ${fmtGs(c.monto)} · ${TIPO[c.tipo] ?? c.tipo}`))),
+    ];
+  }
+  if (a.detector === "C3" && Array.isArray(ev.coincidencias)) {
+    return [
+      el("h3", {}, `Sanciones (${ev.sanciones.length})`),
+      el("ul", {}, ev.sanciones.map((s) =>
+        el("li", {}, `${s.tipo_original ?? s.tipo} · ${s.desde} a ${s.hasta ?? "sin fin"}${s.resolucion ? ` · resolución ${s.resolucion}` : ""}`))),
+      el("h3", {}, `Durante la sanción (${ev.total_coincidencias})`),
+      el("ul", {}, ev.coincidencias.map((c) =>
+        el("li", {}, `${fmtFecha(c.fecha)} · ${c.gano ? "adjudicada" : "ofertó"} · ${c.institucion ?? "—"} · ${c.titulo ?? c.ocid}${c.gano ? ` · ${fmtGs(c.monto)}` : ""}`))),
+    ];
+  }
   if (Array.isArray(ev.licitaciones) && ev.licitaciones.length) {
     const TITULOS = {
       A2: "Licitaciones sin competencia", B2: "Licitaciones por excepción de mayor monto", B3: "Llamados del grupo",
@@ -300,10 +330,12 @@ function evidenciaLegible(a) {
 // --- Detalle de un nodo ----------------------------------------------------------
 
 const CAMPOS = {
-  Empresa: [["razon_social", "Razón social"], ["ruc", "RUC"], ["tipo_persona", "Tipo"], ["tipo_entidad", "Forma"], ["ciudad", "Ciudad"], ["departamento", "Departamento"], ["contacto_nombre", "Contacto (sin verificar)"]],
+  Empresa: [["razon_social", "Razón social"], ["ruc", "RUC"], ["tipo_persona", "Tipo"], ["tipo_entidad", "Forma"], ["ciudad", "Ciudad"], ["departamento", "Departamento"], ["contacto_nombre", "Contacto (sin verificar)"], ["razon_social_set", "Razón social (SET)"], ["estado_set", "Estado del RUC (SET)"], ["dv_coincide_set", "DV coincide con la SET", (v) => (v ? "sí" : "no")]],
   Licitacion: [["titulo", "Título"], ["ocid", "OCID"], ["id_llamado", "ID llamado"], ["modalidad", "Modalidad"], ["estado", "Estado"], ["monto_estimado", "Monto estimado", fmtGs], ["fecha_publicacion", "Publicada", fmtFecha], ["numero_oferentes", "Oferentes"], ["n_protestas", "Protestas"], ["n_enmiendas", "Enmiendas"]],
   Institucion: [["nombre", "Nombre"], ["id_dncp", "ID DNCP"], ["nivel_entidad", "Nivel"], ["tipo_entidad", "Tipo"]],
   Persona: [["nombre_normalizado", "Nombre"], ["documento", "Documento"]],
+  EntidadPublica: [["nombre_sfp", "Nombre (SFP)"], ["codigo", "Código PGN"], ["nivel_nombre", "Nivel"], ["meses_sfp", "Meses con nómina", (v) => `${v.length} (${v[0]} a ${v[v.length - 1]})`]],
+  Sancion: [["tipo_original", "Tipo"], ["desde", "Desde"], ["hasta", "Hasta"], ["resolucion", "Resolución"], ["motivo", "Motivo"], ["razon_social", "Proveedor"]],
   Contacto: [["tipo", "Tipo"], ["valor", "Valor"]],
   Direccion: [["texto_original", "Dirección"], ["ciudad", "Ciudad"], ["departamento", "Departamento"]],
 };

@@ -31,7 +31,7 @@ export interface RelacionNeo4j {
 }
 
 /** Orden de preferencia cuando un nodo tiene varias etiquetas. */
-const TIPOS = ["Alerta", "Licitacion", "Empresa", "Institucion", "Persona", "Contacto", "Direccion", "Adjudicacion"];
+const TIPOS = ["Alerta", "Licitacion", "Empresa", "Institucion", "Persona", "Contacto", "Direccion", "Adjudicacion", "EntidadPublica", "Sancion"];
 
 export function tipoDe(labels: string[]): string {
   return TIPOS.find((t) => labels.includes(t)) ?? labels[0] ?? "Nodo";
@@ -51,6 +51,8 @@ export function etiquetaDe(tipo: string, p: Record<string, unknown>): string {
     case "Contacto": return corto(p.valor);
     case "Direccion": return corto(p.texto_normalizado ?? p.texto_original);
     case "Alerta": return `${p.detector} · ${p.nivel}`;
+    case "EntidadPublica": return corto(p.nombre_sfp ?? p.nombre ?? p.codigo);
+    case "Sancion": return corto(`${p.tipo_original ?? p.tipo} desde ${p.desde}`);
     default: return corto(Object.values(p)[0]);
   }
 }
@@ -95,7 +97,8 @@ export function armarSubgrafo(nodos: NodoNeo4j[], relaciones: RelacionNeo4j[]): 
 /**
  * Licitaciones que cita la evidencia de una alerta, para dibujarlas en su subgrafo.
  * Los detectores sobre una licitación la citan en `licitacion`; los que abarcan varias
- * (A2, B2, B3, B6, C1, C2) las listan en `licitaciones`, y A5 da ejemplos de co-ofertas.
+ * (A2, B2, B3, B6, C1, C2) las listan en `licitaciones`, A5 da ejemplos de co-ofertas
+ * y C3 y D1 citan las adjudicaciones que coinciden en `coincidencias`.
  */
 export function ocidsDeEvidencia(evidencia: Record<string, unknown>, max = 25): string[] {
   const out = new Set<string>();
@@ -103,5 +106,6 @@ export function ocidsDeEvidencia(evidencia: Record<string, unknown>, max = 25): 
   if (lic?.ocid) out.add(lic.ocid);
   for (const l of (evidencia.licitaciones as { ocid?: string }[] | undefined) ?? []) if (l?.ocid) out.add(l.ocid);
   for (const o of (evidencia.ejemplos_co_ofertas as string[] | undefined) ?? []) if (typeof o === "string") out.add(o);
+  for (const c of (evidencia.coincidencias as { ocid?: string }[] | undefined) ?? []) if (c?.ocid) out.add(c.ocid);
   return [...out].slice(0, max);
 }

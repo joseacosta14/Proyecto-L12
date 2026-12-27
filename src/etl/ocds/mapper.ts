@@ -11,6 +11,12 @@ import {
 export type OcdsRelease = Record<string, any>;
 
 const ROLES_PROVEEDOR = new Set(["tenderer", "supplier", "candidate"]);
+/** "2026.23.18" → "23.18": el año se descarta porque el código de la entidad no cambia entre años. */
+export function codigoPgn(id: string | null | undefined): string | null {
+  const m = id?.trim().match(/^\d{4}\.(\d+)\.(\d+)$/);
+  return m ? `${Number(m[1])}.${Number(m[2])}` : null;
+}
+
 const ROLES_COMPRADOR = new Set(["buyer", "procuringEntity"]);
 
 /**
@@ -51,12 +57,14 @@ export function mapRelease(r: OcdsRelease): GraphBatch {
     if (!(p.roles ?? []).some((x: string) => ROLES_COMPRADOR.has(x))) continue;
     if (b.instituciones.some((i) => i.id_dncp === p.id)) continue;
     const ruc = (p.additionalIdentifiers ?? []).find((a: any) => a.scheme === "PY-RUC")?.id;
+    const pgn = (p.additionalIdentifiers ?? []).find((a: any) => a.scheme === "PY-PGN");
     b.instituciones.push({
       id_dncp: p.id,
       nombre: p.name ?? p.identifier?.legalName ?? null,
       nivel_entidad: p.details?.level ?? null,
       tipo_entidad: p.details?.entityType ?? null,
       ruc: normalizeRuc(ruc),
+      codigo_pgn: codigoPgn(pgn?.id),
     });
   }
 

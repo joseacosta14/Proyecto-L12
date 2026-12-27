@@ -9,6 +9,12 @@ export interface InstitucionRow {
   nivel_entidad: string | null;
   tipo_entidad: string | null;
   ruc: string | null;
+  /**
+   * Código del Presupuesto General de la Nación, "nivel.entidad" (de PY-PGN "2026.23.18").
+   * La SFP usa los mismos números salvo en las municipalidades: ver src/etl/fuentes/entidades.ts.
+   * Un código puede pasar de una entidad a otra entre años: el cruce verifica también el nombre.
+   */
+  codigo_pgn: string | null;
 }
 
 export interface EmpresaRow {

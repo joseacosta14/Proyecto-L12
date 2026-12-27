@@ -2,7 +2,7 @@
 
 Una alerta **no es una acusación**. Indica que un patrón aparece en los datos, con la evidencia que lo activa y los motivos de su nivel, para que una persona decida si vale la pena investigarlo. Toda alerta debe poder explicarse leyendo sus `motivos` y su `evidencia`.
 
-Código: `src/detectores/`. Cada detector tiene una consulta Cypher que extrae los datos y una función pura (`alertaA1`, `alertasB2`, `gruposFraccionamiento`…) que asigna el nivel y escribe los motivos. Las funciones puras son las que se prueban en `test/detectores.test.ts` y `test/detectores-bc.test.ts`. Los umbrales son parámetros (`PARAMETROS_A1`, etc.) y cualquier cambio debe quedar anotado aquí.
+Código: `src/detectores/`. Cada detector tiene una consulta Cypher que extrae los datos y una función pura (`alertaA1`, `alertasB2`, `gruposFraccionamiento`…) que asigna el nivel y escribe los motivos. Las funciones puras son las que se prueban en `test/detectores.test.ts`, `test/detectores-bc.test.ts` y `test/fase6.test.ts`. Los umbrales son parámetros (`PARAMETROS_A1`, etc.) y cualquier cambio debe quedar anotado aquí.
 
 ## Reglas comunes
 
@@ -170,11 +170,11 @@ El resultado de cada protesta está en las resoluciones de la DNCP, no en campos
 
 **Patrón:** la empresa no tiene ninguna oferta en los datos hasta al menos 12 meses después del inicio de la cobertura (desde 2025-01-01), y en los **180 días** siguientes a su primera oferta gana **10.000 jornales mínimos o más** (unos 1.076 millones de Gs).
 
-El OCDS no trae la fecha de constitución, así que "nueva" quiere decir "sin ofertas al Estado en los datos". Puede ser una empresa antigua que recién empieza a venderle al Estado.
+El OCDS no trae la fecha de constitución, y el listado de RUC de la DNIT (ex SET) tampoco (ver [FUENTES.md](FUENTES.md)), así que "nueva" quiere decir "sin ofertas al Estado en los datos". Puede ser una empresa antigua que recién empieza a venderle al Estado. El nivel alto queda para cuando haya una fuente con la fecha de constitución (Registro Público de Comercio o la propia DNIT).
 
 | Nivel | Regla |
 |---|---|
-| alta | Con `fecha_constitucion` (registro de la SET, Fase 6): constituida 365 días o menos antes de su primera adjudicación |
+| alta | Con `fecha_constitucion` (todavía sin fuente): constituida 365 días o menos antes de su primera adjudicación |
 | media | Sin fecha de constitución |
 | baja | Con fecha de constitución, y antigua |
 
@@ -193,7 +193,41 @@ Una institución chica o con una sola obra grande puede concentrar de forma leg�
 
 ## C3 · Proveedor sancionado
 
-Necesita el registro de sanciones de la DNCP, que todavía no está cargado: pasa a la Fase 6.
+**Sujeto:** la empresa. **Fuente:** sanciones de la DNCP cargadas con `npm run ingest:sanciones` ([FUENTES.md](FUENTES.md)). Sin sanciones cargadas no produce alertas, y hoy no hay ninguna: el buscador de la DNCP no responde desde la máquina de desarrollo.
+
+**Patrón:** una adjudicación (o una oferta) con fecha dentro del período de una sanción. Una inhabilitación sin fecha de fin está vigente desde su inicio.
+
+| Nivel | Regla |
+|---|---|
+| alta | Adjudicada mientras estaba inhabilitada |
+| media | Ofertó, sin ganar, en una licitación publicada durante una inhabilitación |
+| baja | Adjudicada durante una amonestación u otra sanción que no inhabilita (es un antecedente, no un impedimento) |
+
+Ofertar estando amonestada no genera alerta. Una adjudicación durante una inhabilitación puede tener explicación (una medida judicial que suspendió la sanción): el motivo lo pide verificar.
+
+## D1 · Funcionario proveedor
+
+**Sujeto:** la empresa de una persona física (su RUC es su cédula más el DV). **Fuentes:** DNCP (adjudicaciones), SFP (nómina), DNIT (nombre oficial). Detalle del cruce en [FUENTES.md](FUENTES.md).
+
+**Patrón:** la persona figura en la nómina de la SFP y recibe adjudicaciones. El cruce es **por cédula**; el nombre solo confirma.
+
+| Nivel | Regla |
+|---|---|
+| alta | Figuraba en la nómina de la entidad convocante el mes de la adjudicación |
+| media | Figuró en la nómina de la convocante a 12 meses o menos de la adjudicación, pero no ese mes (entró después, salió antes, o la SFP no publicó esa nómina) |
+| baja | Ese mes figuraba en la nómina de otra entidad pública |
+
+La alerta toma el nivel más alto de sus adjudicaciones y baja **un nivel** si:
+- el nombre de la SFP no coincide con el de la DNCP ni con el de la SET (puede ser un error de carga de la cédula), o
+- todas sus adjudicaciones de ese nivel son llamados de **consultores individuales**: la licitación es la contratación de la persona, que después cobra como personal contratado, y la nómina y la adjudicación pueden ser el mismo contrato.
+
+Si la persona figura como contratada y lo adjudicado es una consultoría o asesoría, el nivel no baja, pero el motivo advierte que puede ser el mismo servicio en las dos fuentes, o un doble pago.
+
+**Límites:**
+- Solo personas físicas: los socios y representantes de las sociedades no están en los datos abiertos. Un funcionario que contrata a través de una S.A. o una S.R.L. no aparece.
+- Solo entidades con nómina en la SFP y unidas a su institución de la DNCP: quedan fuera las que no informan a la SFP.
+- La nómina de cada entidad tiene meses faltantes. La evidencia dice cuándo falta la del mes de la adjudicación.
+- La ley de contrataciones prevé inhabilidades para funcionarios de la convocante, pero si un caso concreto está alcanzado depende del cargo y de las fechas: eso lo decide quien investiga.
 
 ## Primera corrida (2026-12-26, datos 2024–2026)
 
@@ -233,9 +267,27 @@ Ajustes hechos al ver los resultados:
 - **B6:** se pensó para diciembre, pero en diciembre casi no se adjudica: ahora mide octubre a diciembre.
 - **B7:** las variantes del nombre de un mismo protestante contaban como protestantes distintos.
 
+## Tercera corrida (2026-12-27, Fase 6, datos 2024–2026)
+
+Fuentes nuevas: listado de RUC de la DNIT del 2026-12-01 y 35 nóminas mensuales de la SFP (2024-01 a 2026-11, 29,3 millones de filas). Los detectores anteriores dan los mismos números que en la segunda corrida.
+
+| Detector | Alertas | Alta | Media | Baja | Notas |
+|---|---|---|---|---|---|
+| C3 | 0 | 0 | 0 | 0 | No hay sanciones cargadas (ver [FUENTES.md](FUENTES.md)) |
+| D1 | 142 | 13 | 22 | 107 | 405 proveedores persona física figuran en alguna nómina |
+
+Las 13 de nivel alto: asesores de UOC o jurídicos contratados que ganan consultorías de la misma municipalidad o gobernación, un concejal municipal que gana obras de su municipalidad, docentes que le venden a su universidad o instituto (reactivos, catering, una remodelación) un profesor del MEC que ganó una compra de libros del MEC y un funcionario del Ministerio de Economía que ganó un servicio de analistas de sistemas del mismo ministerio. Las de nivel bajo son, sobre todo, docentes del MEC (102 adjudicaciones) y de la UNA (45) que le venden a otras entidades.
+
+Ajustes hechos al ver los resultados:
+- **SFP:** los cargos vacantes vienen con documento `VAC2424005` y nombre "VACANTE". Al quitar las letras quedaba una cédula real: 26 alertas, todas con "el nombre no coincide", eran vacantes. Ahora solo se aceptan documentos numéricos y se descartan las vacantes. Con el arreglo, ninguna alerta tiene nombre distinto.
+- **D1:** el llamado MOPC 78/2024 de consultores individuales del Banco Mundial adjudicó a cuatro personas que ya cobraban como consultores contratados del MOPC: la adjudicación y la nómina son el mismo contrato. Esos llamados bajan un nivel.
+- **Cruce de entidades:** el nivel 30 de la SFP (municipalidades) se cruzaba por departamento; ver [FUENTES.md](FUENTES.md).
+
 ## Pendiente
 
 - Tabla de códigos de localidad: la ciudad `"1000"` en lugar de "Asunción" separa direcciones iguales (falso negativo en A1 y A5).
 - Calibrar los umbrales contra casos públicos conocidos (sanciones de la DNCP, causas judiciales), como prevé la Fase 9.
-- B4 por ítem (precios unitarios) y C3 (sanciones), ver arriba.
+- B4 por ítem (precios unitarios).
+- C3: cargar las sanciones reales de la DNCP y comprobar su formato ([FUENTES.md](FUENTES.md)).
+- D1 para sociedades: necesita socios o representantes con cédula (registro de proveedores de la DNCP, Registro Público de Comercio o declaraciones juradas de la Contraloría, Fase 7).
 - B7 cuenta todas las protestas; varias señales B juntas sobre una misma licitación se combinarán en el puntaje de la Fase 9.

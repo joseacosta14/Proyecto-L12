@@ -14,6 +14,8 @@ const Q: Record<keyof GraphBatch, string> = {
         i.nivel_entidad = coalesce(row.nivel_entidad, i.nivel_entidad),
         i.tipo_entidad = coalesce(row.tipo_entidad, i.tipo_entidad),
         i.ruc = coalesce(row.ruc, i.ruc),
+        i.codigos_pgn = CASE WHEN row.codigo_pgn IS NULL THEN i.codigos_pgn
+                             ELSE apoc.coll.toSet(coalesce(i.codigos_pgn, []) + row.codigo_pgn) END,
         i.fuente = $meta.fuente, i.fecha_carga = datetime($meta.fecha_carga)`,
 
   empresas: `

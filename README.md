@@ -2,11 +2,12 @@
 
 Proyecto-L12: proyecto de tesis para la creación de un sistema de transparencia.
 
-Modela las contrataciones públicas de Paraguay (datos abiertos OCDS de la DNCP) como un grafo en Neo4j para detectar **señales de riesgo** explicables: falsa competencia, oferente único recurrente, nodos puente, plazos cortos, fraccionamiento, ampliaciones sobre el tope, concentración del gasto, y en el futuro conflictos de interés. El sistema no declara fraude: cada alerta muestra su evidencia y su fuente para que una persona la investigue.
+Modela las contrataciones públicas de Paraguay (datos abiertos OCDS de la DNCP) como un grafo en Neo4j para detectar **señales de riesgo** explicables: falsa competencia, oferente único recurrente, nodos puente, plazos cortos, fraccionamiento, ampliaciones sobre el tope, concentración del gasto, proveedores sancionados y funcionarios que le venden a su propia entidad. El sistema no declara fraude: cada alerta muestra su evidencia y su fuente para que una persona la investigue.
 
 - Especificación: [claude.md](claude.md)
 - Hoja de ruta, fuentes y detectores: [docs/ROADMAP.md](docs/ROADMAP.md)
 - Notas sobre los datos y decisiones del ETL: [docs/DATOS_OCDS.md](docs/DATOS_OCDS.md)
+- Fuentes SET, SFP y sanciones: [docs/FUENTES.md](docs/FUENTES.md)
 
 ## Requisitos
 
@@ -34,11 +35,23 @@ npm run stats
 
 Con varios años, cargarlos del más viejo al más nuevo: un mismo proceso puede venir en varios archivos y la última carga pisa sus datos. La ingesta es idempotente: se puede repetir sin duplicar datos. Opciones: `--limit N` (solo los primeros N registros) y `--lote N` (registros por transacción, por defecto 200).
 
+## Cargar las otras fuentes
+
+Se cargan después del OCDS, porque solo completan lo que ya está en el grafo. Dónde bajar cada archivo y qué se guarda: [docs/FUENTES.md](docs/FUENTES.md).
+
+```bash
+npm run ingest:set -- data/raw/set/ruc*.zip                     # listado de RUC de la DNIT (ex SET)
+npm run ingest:sfp -- data/raw/sfp/funcionarios_*.csv.zip       # nómina de la SFP, uno o varios meses (--desde-cero para rehacer el cruce)
+npm run ingest:sanciones -- data/raw/sanciones/sanciones.csv    # sanciones de la DNCP exportadas a CSV
+```
+
+Si se cargan nuevos años del OCDS, hay que volver a correr `ingest:sfp`: los proveedores nuevos se cruzan con la nómina y se recalcula qué institución corresponde a qué entidad.
+
 ## Detectar señales de riesgo
 
 ```bash
 npm run detect                    # todos los detectores
-npm run detect -- --solo B3,C2    # solo algunos (A1, A2, A5, B1 a B7, C1, C2)
+npm run detect -- --solo B3,D1    # solo algunos (A1, A2, A5, B1 a B7, C1 a C3, D1)
 npm run detect -- --sin-guardar   # sin escribir (:Alerta) en el grafo
 ```
 
@@ -76,4 +89,4 @@ npm test
 
 ## Licencia de los datos
 
-Datos de la DNCP bajo CC BY 4.0. Al publicar resultados hay que citar la fuente (DNCP, vía OCP Data Registry) y la fecha de extracción.
+Datos de la DNCP bajo CC BY 4.0. Al publicar resultados hay que citar la fuente (DNCP, vía OCP Data Registry) y la fecha de extracción, igual que para la DNIT y la SFP. La nómina de la SFP tiene datos personales: el sistema guarda solo lo necesario para el cruce (sin salarios) y las alertas de D1 no deben publicarse sin verificar cada caso.

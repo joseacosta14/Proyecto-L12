@@ -143,14 +143,24 @@ export async function subgrafoAlerta(driver: Driver, id: string, maxNodos = 200)
       WHERE x = s OR COUNT { (x)--(e2:Empresa) WHERE e2 IN emps } >= 2
       RETURN collect(DISTINCT x) AS xs, collect(DISTINCT r) AS rx
     }
+    // D1: la persona titular, las entidades de su nómina y a cuál pertenece cada institución.
+    // C3 (y cualquier alerta sobre una empresa): sus sanciones.
+    CALL (s, insts) {
+      OPTIONAL MATCH (s)<-[rt:ES_TITULAR_DE]-(p:Persona)-[rw:TRABAJA_EN]->(ep:EntidadPublica)
+      WHERE $detector = 'D1'
+      OPTIONAL MATCH (i:Institucion)-[rp:PERTENECE_A]->(ep) WHERE i IN insts
+      OPTIONAL MATCH (s)-[rs:SANCIONADA]->(sa:Sancion)
+      RETURN collect(DISTINCT p) + collect(DISTINCT ep) + collect(DISTINCT sa) AS extra,
+             collect(DISTINCT rt) + collect(DISTINCT rw) + collect(DISTINCT rp) + collect(DISTINCT rs) AS rextra
+    }
     CALL (lics) {
       UNWIND lics AS l
       MATCH (l)-[:TIENE_ADJUDICACION]->(:Adjudicacion)<-[r:ADJUDICADA_EN]-(g:Empresa)
       RETURN collect({e: elementId(g), l: elementId(l), monto: r.monto}) AS gano, collect(DISTINCT g) AS ganadores
     }
     // Los ganadores van al final: si hay que recortar, se pierden antes que el sujeto o la evidencia.
-    RETURN ([s] + emps + lics + insts + oferentes + xs + ganadores)[0..$max] AS nodos, rconv + rof + rx AS relaciones, gano`,
-  { id, ocids, max: neo4j.int(maxNodos), maxOferentes: neo4j.int(30) });
+    RETURN ([s] + emps + extra + lics + insts + oferentes + xs + ganadores)[0..$max] AS nodos, rconv + rof + rx + rextra AS relaciones, gano`,
+  { id, ocids, detector: alerta.detector, max: neo4j.int(maxNodos), maxOferentes: neo4j.int(30) });
   const g = armarSubgrafo(f.nodos.filter(Boolean), [...f.relaciones, ...aristasGano(f.gano)]);
   return { ...g, sujeto: alerta.sujeto?.id ?? null };
 }

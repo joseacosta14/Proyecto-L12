@@ -27,6 +27,7 @@ const release = {
     {
       id: "DNCP-SICP-CODE-317", name: "Institución de prueba", roles: ["buyer", "procuringEntity"],
       details: { level: "Entes Autónomos y Autárquicos", entityType: "Entidades Descentralizadas" },
+      additionalIdentifiers: [{ id: "2026.23.18", scheme: "PY-PGN", legalName: "Servicio Nacional de Calidad y Sanidad Vegetal y de Semillas" }],
     },
     {
       id: "PY-RUC-80000001-1", name: "ALFA SA", roles: ["tenderer", "supplier"],
@@ -95,6 +96,7 @@ test("mapea la licitación con sus agregados", () => {
 test("institución, empresas y ofertas", () => {
   const b = mapRelease(release);
   assert.deepEqual(b.instituciones.map((i) => i.id_dncp), ["DNCP-SICP-CODE-317"]);
+  assert.equal(b.instituciones[0].codigo_pgn, "23.18");
   assert.deepEqual(b.empresas.map((e) => e.ruc).sort(), ["1794381-7", "80000001-1", "80000002-2"]);
   assert.deepEqual(b.ofertas.map((o) => o.ruc).sort(), ["1794381-7", "80000001-1", "80000002-2"]);
   assert.equal(b.empresas.find((e) => e.ruc === "80000001-1")!.contacto_nombre, "Ana Gómez");

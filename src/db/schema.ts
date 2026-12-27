@@ -13,6 +13,8 @@ export const CONSTRAINTS: string[] = [
   "CREATE CONSTRAINT adjudicacion_id IF NOT EXISTS FOR (a:Adjudicacion) REQUIRE a.id_adjudicacion IS UNIQUE",
   "CREATE CONSTRAINT persona_documento IF NOT EXISTS FOR (p:Persona) REQUIRE p.documento IS UNIQUE",
   "CREATE CONSTRAINT alerta_id IF NOT EXISTS FOR (a:Alerta) REQUIRE a.id IS UNIQUE",
+  "CREATE CONSTRAINT entidad_publica_codigo IF NOT EXISTS FOR (e:EntidadPublica) REQUIRE e.codigo IS UNIQUE",
+  "CREATE CONSTRAINT sancion_id IF NOT EXISTS FOR (s:Sancion) REQUIRE s.id IS UNIQUE",
   "CREATE CONSTRAINT contacto_tipo_valor IF NOT EXISTS FOR (c:Contacto) REQUIRE (c.tipo, c.valor) IS UNIQUE",
 ];
 

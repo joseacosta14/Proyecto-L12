@@ -54,6 +54,10 @@ Fuente: [OCP Data Registry, publicación 63](https://data.open-contracting.org/e
 - **Orden de carga:** los archivos se cargan del año más viejo al más nuevo (2024, 2025, 2026), porque un mismo proceso puede venir en varios y la última carga pisa las propiedades de la licitación.
 - **Estados de adjudicación:** `cancelado`, `Cancelado` y `anulado` no cuentan como compra en los detectores B y C.
 
+## Decisiones del ETL (Fase 6)
+
+- **Código PGN de la institución:** `Institucion.codigos_pgn` guarda el `PY-PGN` de cada comprador sin el año (`2026.23.18` → `23.18`). Es una lista porque el mismo comprador puede cambiar de código entre años. Las unidades (`Facultad … / Universidad …`) no lo traen. Lo usa el cruce con la SFP ([FUENTES.md](FUENTES.md)).
+
 ## Limitaciones conocidas
 
 - **Ciudad como código:** el 5 % de las empresas trae `locality = "1000"` (código) en lugar del nombre. Como el hash de la dirección incluye la ciudad, la misma dirección con "1000" y con "Asunción" genera dos nodos distintos (falso negativo). Pendiente: tabla de códigos de localidad.
