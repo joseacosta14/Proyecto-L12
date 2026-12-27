@@ -138,7 +138,7 @@ export function cambiosD4(f: FilaDeclarante, cob: Cobertura, p: ParametrosD4 = P
       const motivos: string[] = [];
       const nombre = f.nombre ?? f.documento;
       const razon = e.razon_social ?? e.ruc;
-      motivos.push(`${nombre} declaró el cargo ${c.cargo} en ${c.institucion} desde ${inicio}${c.hasta ? ` hasta ${c.hasta}` : ""}. En la declaración ${textoVinculo(v)}.`);
+      motivos.push(`${nombre} declaró el cargo ${c.cargo} en ${c.institucion} desde ${inicio}${c.hasta ? ` hasta ${c.hasta}` : c.hasta_ilegible ? ` (fecha de fin ilegible: "${c.hasta_ilegible}")` : ""}. En la declaración ${textoVinculo(v)}.`);
       motivos.push(nuevo
         ? `${razon} no ganó en esa institución en los ${p.mesesVentana} meses anteriores y en los ${Math.round(mesesDespues)} meses siguientes ganó ${despues.length} vez/veces por ${fmtGs(montoDespues)}.`
         : `${razon} pasó de ${antes.length} adjudicación(es) por ${fmtGs(montoAntes)} en los ${p.mesesVentana} meses anteriores a ${despues.length} por ${fmtGs(montoDespues)} en los ${Math.round(mesesDespues)} siguientes (${(ritmoDespues / Math.max(ritmoAntes, 1)).toFixed(1)} veces el ritmo mensual).`);

@@ -65,7 +65,7 @@ async function main() {
         if (v.seccion !== "B" && v.seccion !== "D") continue;
         if (ids.length) {
           cargos.push({
-            seccion: v.seccion, institucion: v.entidad, cargo: v.rol ?? "", desde: v.desde, hasta: v.hasta, acto: null, observacion: null,
+            seccion: v.seccion, institucion: v.entidad, cargo: v.rol ?? "", desde: v.desde, hasta: v.hasta, hasta_ilegible: v.hasta_ilegible, acto: null, observacion: null,
             pep: tipoPep(v.rol, v.entidad), contrataciones: esCargoContrataciones(v.rol), llamados: [], instituciones: ids,
           });
         }
@@ -79,11 +79,11 @@ async function main() {
         id: d.id, id_portal: d.id_portal, documento: d.documento, nombre: d.nombre, motivo: d.motivo,
         fecha_presentacion: d.fecha_presentacion, fecha_corte: d.fecha_corte, url: urlDjci(d.id_portal),
         pep: pep.length > 0,
-        cargos_pep: pep.map((c) => `${c.cargo} · ${c.institucion} · ${c.desde ?? "?"} a ${c.hasta ?? "—"}`),
+        cargos_pep: pep.map((c) => `${c.cargo} · ${c.institucion} · ${c.desde ?? "?"} a ${c.hasta ?? (c.hasta_ilegible ? `ilegible (${c.hasta_ilegible})` : "—")}`),
         cargos_json: JSON.stringify(cargos),
         cargos: cargos.filter((c) => c.instituciones.length).map((c) => ({
           id_dncp: c.instituciones[0], cargo: c.cargo, seccion: c.seccion, institucion_declarada: c.institucion,
-          desde: c.desde, hasta: c.hasta, pep: c.pep, contrataciones: c.contrataciones,
+          desde: c.desde, hasta: c.hasta, hasta_ilegible: c.hasta_ilegible ?? null, pep: c.pep, contrataciones: c.contrataciones,
         })),
         comites: cargos.flatMap((c) => c.llamados.map((id) => ({ id_llamado: id, cargo: c.cargo, desde: c.desde, hasta: c.hasta, institucion_declarada: c.institucion }))),
         vinculos,
@@ -112,13 +112,13 @@ async function main() {
            UNWIND f.vinculos AS v
            MATCH (e:Empresa {ruc: v.ruc})
            CREATE (dj)-[:DECLARA_VINCULO {seccion: v.seccion, rol: v.rol, rol_tipo: v.rol_tipo, parentesco: v.parentesco,
-             desde: v.desde, hasta: v.hasta, nombre_declarado: v.entidad, clave: v.clave, palabras: v.palabras, fuente: $meta.fuente}]->(e)
+             desde: v.desde, hasta: v.hasta, hasta_ilegible: v.hasta_ilegible, nombre_declarado: v.entidad, clave: v.clave, palabras: v.palabras, fuente: $meta.fuente}]->(e)
          }
          CALL (dj, f) {
            UNWIND f.cargos AS c
            MATCH (i:Institucion {id_dncp: c.id_dncp})
            CREATE (dj)-[:DECLARA_CARGO {cargo: c.cargo, seccion: c.seccion, institucion_declarada: c.institucion_declarada,
-             desde: c.desde, hasta: c.hasta, pep: c.pep, contrataciones: c.contrataciones, fuente: $meta.fuente}]->(i)
+             desde: c.desde, hasta: c.hasta, hasta_ilegible: c.hasta_ilegible, pep: c.pep, contrataciones: c.contrataciones, fuente: $meta.fuente}]->(i)
          }
          CALL (dj, f) {
            UNWIND f.comites AS c

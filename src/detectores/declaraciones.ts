@@ -33,6 +33,7 @@ export interface VinculoD {
   parentesco: string | null;
   desde: string | null;
   hasta: string | null;
+  hasta_ilegible?: string | null;
   nombre_declarado: string | null;
   palabras: number | null;
   declaracion: string | null;
@@ -90,19 +91,30 @@ export function cargosDe(f: FilaDeclarante): CargoD[] {
 
 const dia = (f: string) => f.slice(0, 10);
 
-/** La fecha cae dentro del período (sin fin = sigue). Sin ninguna fecha, null: no se sabe. */
-export function dentro(fecha: string, desde: string | null, hasta: string | null): boolean | null {
+/**
+ * La fecha cae dentro del período (sin fin = sigue). Sin ninguna fecha, null: no se sabe.
+ * Con una fecha de fin cargada pero ilegible, después del inicio tampoco se sabe: null.
+ */
+export function dentro(fecha: string, desde: string | null, hasta: string | null, hastaIlegible?: string | null): boolean | null {
   if (!desde && !hasta) return null;
-  return (!desde || dia(fecha) >= desde) && (!hasta || dia(fecha) <= hasta);
+  if (desde && dia(fecha) < desde) return false;
+  if (!hasta && hastaIlegible) return null;
+  return !hasta || dia(fecha) <= hasta;
 }
 
-/** Meses entre una fecha y el período (0 si está dentro). */
-export function distanciaMeses(fecha: string, desde: string | null, hasta: string | null): number | null {
+/** Meses entre una fecha y el período (0 si está dentro; null si no se sabe). */
+export function distanciaMeses(fecha: string, desde: string | null, hasta: string | null, hastaIlegible?: string | null): number | null {
   if (!desde && !hasta) return null;
   const m = fecha.slice(0, 7);
   if (desde && dia(fecha) < desde) return mesesEntre(m, desde.slice(0, 7));
+  if (!hasta && hastaIlegible) return null;
   if (hasta && dia(fecha) > hasta) return mesesEntre(m, hasta.slice(0, 7));
   return 0;
+}
+
+/** Cómo se lee el fin de un período: la fecha, "sin fin" o la fecha ilegible tal como se cargó. */
+export function textoFin(hasta: string | null, hastaIlegible?: string | null): string {
+  return hasta ?? (hastaIlegible ? `fecha de fin ilegible ("${hastaIlegible}")` : "sin fin");
 }
 
 export interface CoincidenciaD {
@@ -121,6 +133,7 @@ export interface CoincidenciaD {
   cargo: string | null;
   cargo_desde: string | null;
   cargo_hasta: string | null;
+  cargo_hasta_ilegible?: string | null;
   distancia_meses: number | null;
   /** La adjudicación cae fuera de las fechas declaradas del vínculo con la empresa. */
   vinculo_fuera_de_fecha: boolean;
@@ -155,7 +168,7 @@ export function coincidenciasDeclarante(f: FilaDeclarante, r: ReglasDeclaracione
     const base = { ruc: e.ruc, razon_social: e.razon_social, relacion, rol: v.rol, parentesco: v.parentesco };
     const ajustar = (n: Nivel | undefined, fecha: string | null) => {
       if (!n) return null;
-      const fuera = !!fecha && dentro(fecha, v.desde, v.hasta) === false;
+      const fuera = !!fecha && dentro(fecha, v.desde, v.hasta, v.hasta_ilegible) === false;
       let nivel = n;
       if (nombreDebil) nivel = bajarNivel(nivel);
       if (fuera) nivel = bajarNivel(nivel);
@@ -182,15 +195,15 @@ export function coincidenciasDeclarante(f: FilaDeclarante, r: ReglasDeclaracione
       let caso: Caso | null = null;
       let cargo: CargoD | null = null;
       let dist: number | null = null;
-      const vigente = propios.find((c) => dentro(a.fecha, c.desde, c.hasta) === true);
+      const vigente = propios.find((c) => dentro(a.fecha, c.desde, c.hasta, c.hasta_ilegible) === true);
       if (vigente) { caso = "misma_en_funciones"; cargo = vigente; dist = 0; }
       else if (propios.length) {
-        const ds = propios.map((c) => ({ c, d: distanciaMeses(a.fecha, c.desde, c.hasta) }));
+        const ds = propios.map((c) => ({ c, d: distanciaMeses(a.fecha, c.desde, c.hasta, c.hasta_ilegible) }));
         const cerca = ds.filter((x) => x.d === null || x.d <= r.mesesCercania).sort((x, y) => (x.d ?? 99) - (y.d ?? 99))[0];
         if (cerca) { caso = "misma_fuera"; cargo = cerca.c; dist = cerca.d; }
       }
       if (!caso) {
-        const otro = enFunciones.find((c) => !c.instituciones.includes(a.id_dncp) && dentro(a.fecha, c.desde, c.hasta) === true);
+        const otro = enFunciones.find((c) => !c.instituciones.includes(a.id_dncp) && dentro(a.fecha, c.desde, c.hasta, c.hasta_ilegible) === true);
         if (otro) { caso = "otra_en_funciones"; cargo = otro; dist = 0; }
       }
       if (!caso || !cargo) continue;
@@ -201,7 +214,7 @@ export function coincidenciasDeclarante(f: FilaDeclarante, r: ReglasDeclaracione
       if (!n) continue;
       out.push({
         ...base, caso, nivel: n.nivel, ocid: a.ocid, titulo: a.titulo, institucion: a.institucion, fecha: a.fecha, monto: a.monto,
-        cargo: `${cargo.cargo} · ${cargo.institucion}`, cargo_desde: cargo.desde, cargo_hasta: cargo.hasta,
+        cargo: `${cargo.cargo} · ${cargo.institucion}`, cargo_desde: cargo.desde, cargo_hasta: cargo.hasta, cargo_hasta_ilegible: cargo.hasta_ilegible ?? null,
         distancia_meses: dist, vinculo_fuera_de_fecha: n.fuera,
       });
     }
@@ -218,7 +231,7 @@ const ROL_TEXTO: Record<Relacion, string> = {
 export function textoVinculo(v: VinculoD): string {
   if (v.seccion === "titular") return "es el titular del RUC (persona física, cruce por cédula)";
   const quien = v.seccion === "A" ? `su ${(v.parentesco ?? "familiar").toLowerCase()} figura` : "figura";
-  const periodo = v.desde || v.hasta ? ` (${v.desde ?? "?"} a ${v.hasta ?? "sin fin"})` : "";
+  const periodo = v.desde || v.hasta || v.hasta_ilegible ? ` (${v.desde ?? "?"} a ${textoFin(v.hasta, v.hasta_ilegible)})` : "";
   return `${quien} como ${(v.rol ?? "vinculado").toLowerCase()} de "${v.nombre_declarado}"${periodo} (sección ${v.seccion} de la declaración)`;
 }
 
@@ -238,7 +251,7 @@ export function alertaDeclarante(f: FilaDeclarante, r: ReglasDeclaraciones, titu
   const nombre = f.nombre ?? f.documento;
   const motivos: string[] = [];
   if (f.pep) {
-    const pep = cargos.filter((c) => c.pep).map((c) => `${c.cargo} en ${c.institucion} (${c.desde ?? "?"} a ${c.hasta ?? "sin fin"})`);
+    const pep = cargos.filter((c) => c.pep).map((c) => `${c.cargo} en ${c.institucion} (${c.desde ?? "?"} a ${textoFin(c.hasta, c.hasta_ilegible)})`);
     motivos.push(`${nombre} (cédula ${f.documento}) es persona expuesta políticamente por el cargo que declaró: ${[...new Set(pep)].slice(0, 3).join("; ")}.`);
   }
 
@@ -256,9 +269,13 @@ export function alertaDeclarante(f: FilaDeclarante, r: ReglasDeclaraciones, titu
       const ganadas = delCaso.filter((c) => c.gano);
       motivos.push(`${nombre} declaró el cargo "${delCaso[0].cargo}" en ${delCaso.length} licitación(es) en la(s) que ofertó ${razon} (${ROL_TEXTO[delCaso[0].relacion]}: ${textoVinculo(v)}): ${delCaso.map((c) => `"${c.titulo ?? c.ocid}"`).slice(0, 3).join(", ")}${ganadas.length ? `. La empresa ganó ${ganadas.length} de ellas por ${fmtGs(monto)}` : ""}.`);
     } else {
-      motivos.push(`${razon} ganó ${delCaso.length} adjudicación(es) por ${fmtGs(monto)} ${TITULO_CASO[caso]} (${delCaso[0].cargo}, ${delCaso[0].cargo_desde ?? "?"} a ${delCaso[0].cargo_hasta ?? "sin fin"}). En la declaración ${textoVinculo(v)}.`);
+      motivos.push(`${razon} ganó ${delCaso.length} adjudicación(es) por ${fmtGs(monto)} ${TITULO_CASO[caso]} (${delCaso[0].cargo}, ${delCaso[0].cargo_desde ?? "?"} a ${textoFin(delCaso[0].cargo_hasta, delCaso[0].cargo_hasta_ilegible)}). En la declaración ${textoVinculo(v)}.`);
       if (delCaso.some((c) => c.vinculo_fuera_de_fecha)) motivos.push(`Alguna adjudicación de ${razon} es de fuera de las fechas declaradas del vínculo con la empresa.`);
-      if (caso === "misma_fuera" && delCaso.some((c) => c.distancia_meses === null)) motivos.push("El cargo no tiene fechas en la declaración: no se sabe si lo ocupaba al adjudicarse.");
+      if (caso === "misma_fuera" && delCaso.some((c) => c.distancia_meses === null)) {
+        motivos.push(delCaso.some((c) => c.cargo_hasta_ilegible)
+          ? "La fecha de fin del cargo no se puede leer en la declaración: no se sabe si lo ocupaba al adjudicarse."
+          : "El cargo no tiene fechas en la declaración: no se sabe si lo ocupaba al adjudicarse.");
+      }
     }
     if (v.seccion !== "titular" && (v.palabras ?? 2) < 2) motivos.push(`"${v.nombre_declarado}" tiene una sola palabra distintiva: puede ser otra empresa con un nombre parecido. El nivel baja.`);
   }
@@ -304,7 +321,7 @@ CALL (p, djs) {
   UNWIND djs AS dj
   MATCH (dj)-[v:DECLARA_VINCULO]->(e:Empresa)
   RETURN e, {seccion: v.seccion, rol: v.rol, rol_tipo: v.rol_tipo, parentesco: v.parentesco, desde: v.desde, hasta: v.hasta,
-             nombre_declarado: v.nombre_declarado, palabras: v.palabras, declaracion: dj.id, url: dj.url} AS v
+             hasta_ilegible: v.hasta_ilegible, nombre_declarado: v.nombre_declarado, palabras: v.palabras, declaracion: dj.id, url: dj.url} AS v
   UNION
   MATCH (p)-[:ES_TITULAR_DE]->(e:Empresa)
   RETURN e, {seccion: 'titular', rol: 'titular del RUC', rol_tipo: 'propiedad', parentesco: null, desde: null, hasta: null,

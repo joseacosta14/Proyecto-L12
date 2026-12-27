@@ -37,6 +37,8 @@ export interface CargoDeclarado {
   cargo: string;
   desde: string | null;
   hasta: string | null;
+  /** Fecha de fin cargada pero ilegible (p. ej. "9999-09-09"): el período no se sabe, no sigue abierto. */
+  hasta_ilegible?: string;
   acto: string | null;
   observacion: string | null;
   pep: TipoPep | null;
@@ -55,6 +57,8 @@ export interface VinculoDeclarado {
   parentesco: string | null;
   desde: string | null;
   hasta: string | null;
+  /** Fecha de fin cargada pero ilegible: ver CargoDeclarado. */
+  hasta_ilegible?: string;
 }
 
 export interface DeclaracionDjci {
@@ -71,12 +75,32 @@ export interface DeclaracionDjci {
 
 const texto = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 
-/** Fecha ISO (AAAA-MM-DD) plausible, o null. Las declaraciones traen años como 0202 o 2202. */
+/**
+ * Fecha ISO (AAAA-MM-DD) plausible, o null. Las declaraciones traen años como 0202 o 2202.
+ * Un año "00AA" con AA entre 10 y 35 es el siglo omitido al cargar ("0023-08-15" → 2023-08-15).
+ */
 export function fechaDjci(v: unknown): string | null {
   const m = texto(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return null;
-  const anio = Number(m[1]);
-  return anio >= 1950 && anio <= 2035 ? `${m[1]}-${m[2]}-${m[3]}` : null;
+  let anio = Number(m[1]);
+  if (anio >= 10 && anio <= 35) anio += 2000;
+  return anio >= 1950 && anio <= 2035 ? `${anio}-${m[2]}-${m[3]}` : null;
+}
+
+/** "0001-01-01" es el valor por defecto del portal: equivale a no haber cargado la fecha. */
+const FECHA_VACIA = /^0001-01-01/;
+
+/** El texto de una fecha cargada que no se puede leer, o undefined si está vacía o se lee bien. */
+export function fechaIlegible(v: unknown): string | undefined {
+  const t = texto(v);
+  if (!t || FECHA_VACIA.test(t) || fechaDjci(t)) return undefined;
+  return t.slice(0, 10);
+}
+
+/** Fecha de fin: la fecha leída y, si no se pudo leer lo cargado, el texto original. */
+function fin(v: unknown): { hasta: string | null; hasta_ilegible?: string } {
+  const ilegible = fechaIlegible(v);
+  return ilegible ? { hasta: null, hasta_ilegible: ilegible } : { hasta: fechaDjci(v) };
 }
 
 /** Valores que la gente pone cuando no tiene nada que declarar, o que no nombran a nadie. */
@@ -179,7 +203,7 @@ export function declaracionDjci(d: Json): DeclaracionDjci | null {
     const contrataciones = esCargoContrataciones(cargo);
     cargos.push({
       seccion: "C", institucion, cargo,
-      desde: fechaDjci(c.fechaIni), hasta: fechaDjci(c.fechaFin),
+      desde: fechaDjci(c.fechaIni), ...fin(c.fechaFin),
       acto: c.nroActoAdministrativo != null ? String(c.nroActoAdministrativo) : null,
       observacion,
       pep: tipoPep(cargo, institucion),
@@ -191,7 +215,7 @@ export function declaracionDjci(d: Json): DeclaracionDjci | null {
   const vinculos: VinculoDeclarado[] = [];
   const agregar = (seccion: Seccion, entidad: string, rol: string | null, desde: unknown, hasta: unknown, parentesco: string | null = null) => {
     if (esVacio(entidad)) return;
-    vinculos.push({ seccion, entidad, rol: rol || null, rol_tipo: tipoRol(rol, seccion), parentesco, desde: fechaDjci(desde), hasta: fechaDjci(hasta) });
+    vinculos.push({ seccion, entidad, rol: rol || null, rol_tipo: tipoRol(rol, seccion), parentesco, desde: fechaDjci(desde), ...fin(hasta) });
   };
   for (const b of lista(d.listIncB)) agregar("B", texto(b.institucion), texto(b.ocupacionCargo), b.fechaIni, b.fechaFin);
   for (const x of lista(d.listIncD)) agregar("D", texto(x.contratante), texto(x.cargo), x.fechaIni, x.fechaFin);

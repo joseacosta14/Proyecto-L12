@@ -1,15 +1,49 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  claveEmpresa, clavesDeclaradas, declaracionDjci, esCargoContrataciones, fechaDjci, IndiceEmpresas, IndiceInstituciones,
+  claveEmpresa, clavesDeclaradas, declaracionDjci, esCargoContrataciones, fechaDjci, fechaIlegible, IndiceEmpresas, IndiceInstituciones,
   llamadosCitados, palabrasDistintivas, siglaDe, tipoPep, tipoRol,
 } from "../src/etl/fuentes/contraloria.js";
-import { coincidenciasDeclarante, dentro, distanciaMeses, type CargoD, type EmpresaD, type FilaDeclarante, type VinculoD } from "../src/detectores/declaraciones.js";
+import { coincidenciasDeclarante, dentro, distanciaMeses, textoFin, type CargoD, type EmpresaD, type FilaDeclarante, type VinculoD } from "../src/detectores/declaraciones.js";
 import { alertaD2, REGLAS_D2 } from "../src/detectores/d2-pep-vinculado.js";
 import { alertaD5, REGLAS_D5 } from "../src/detectores/d5-declaracion-intereses.js";
 import { cambiosD4, sumarMeses } from "../src/detectores/d4-cambio-de-poder.js";
 
 // --- Parseo de la declaración -----------------------------------------------------
+
+test("DJCI: el año sin siglo se repara y una fecha de fin ilegible no cuenta como abierta", () => {
+  assert.equal(fechaDjci("0023-08-15"), "2023-08-15");
+  assert.equal(fechaDjci("0035-01-01"), "2035-01-01");
+  assert.equal(fechaDjci("0006-08-28"), null); // ¿2006? ambiguo: no se adivina
+  assert.equal(fechaIlegible("0001-01-01"), undefined); // valor por defecto del portal = vacío
+  assert.equal(fechaIlegible(""), undefined);
+  assert.equal(fechaIlegible("0023-08-15"), undefined); // se lee bien
+  assert.equal(fechaIlegible("9999-09-09"), "9999-09-09");
+
+  const d = declaracionDjci({
+    id: 1, cedula: "1040776", nombres: "V", apellidos: "M",
+    listIncC: [
+      { institucion: "MINISTERIO DE SALUD PUBLICA", cargo: "VICE MINISTRO", fechaIni: "2021-03-09", fechaFin: "0023-08-15" },
+      { institucion: "MINISTERIO DE SALUD PUBLICA", cargo: "ASESOR", fechaIni: "2023-09-18", fechaFin: "9999-09-09" },
+      { institucion: "MINISTERIO DE SALUD PUBLICA", cargo: "MEDICO", fechaIni: "2001-04-30", fechaFin: "0001-01-01" },
+    ],
+  })!;
+  assert.equal(d.cargos[0].hasta, "2023-08-15");
+  assert.equal(d.cargos[0].hasta_ilegible, undefined);
+  assert.equal(d.cargos[1].hasta, null);
+  assert.equal(d.cargos[1].hasta_ilegible, "9999-09-09");
+  assert.equal(d.cargos[2].hasta, null);
+  assert.equal(d.cargos[2].hasta_ilegible, undefined);
+
+  // Con el fin ilegible, después del inicio no se sabe; antes del inicio, sigue estando fuera.
+  assert.equal(dentro("2024-01-01", "2023-09-18", null, "9999-09-09"), null);
+  assert.equal(dentro("2023-01-01", "2023-09-18", null, "9999-09-09"), false);
+  assert.equal(dentro("2024-01-01", "2023-09-18", null), true);
+  assert.equal(distanciaMeses("2024-01-01", "2023-09-18", null, "9999-09-09"), null);
+  assert.equal(textoFin(null), "sin fin");
+  assert.equal(textoFin(null, "9999-09-09"), 'fecha de fin ilegible ("9999-09-09")');
+  assert.equal(textoFin("2023-08-15", null), "2023-08-15");
+});
 
 test("DJCI: fechas, roles, PEP y cargos de contrataciones", () => {
   assert.equal(fechaDjci("2025-10-14"), "2025-10-14");
