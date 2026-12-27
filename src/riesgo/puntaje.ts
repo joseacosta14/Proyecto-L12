@@ -1,5 +1,6 @@
 /**
- * Puntaje de riesgo explicable de una licitación.
+ * Puntaje de riesgo explicable de una licitación: el puntaje del núcleo
+ * (src/core/puntaje.ts) con los pesos de la DNCP.
  *
  *   riesgo(licitación) = Σ  puntos(detector) × factor(nivel) × alcance(señal)
  *
@@ -21,18 +22,14 @@
  * una acusación. Los pesos y su justificación están en docs/PUNTAJE.md, y
  * cualquier cambio tiene que quedar anotado ahí.
  */
-import type { Nivel } from "../detectores/tipos.js";
+import * as core from "../core/puntaje.js";
+import type { Nivel } from "../core/senales.js";
+import { DNCP_BASE } from "../dominios/dncp/base.js";
 
-export interface PesoDetector {
-  /** Puntos que aporta una alerta de nivel alto que afecta a pocas licitaciones. */
-  puntos: number;
+export type { Aporte, EstadoAporte } from "../core/puntaje.js";
+
+export interface PesoDetector extends core.PesoDetector {
   familia: "A" | "B" | "C" | "D";
-  /** Detectores del mismo grupo no se suman entre sí. */
-  grupo?: string;
-  /** La señal es sobre un conjunto de licitaciones y se reparte entre ellas. */
-  diluye?: boolean;
-  /** No suma puntos: describe a la institución o a un contacto, no a licitaciones. */
-  contexto?: boolean;
 }
 
 export const PESOS: Record<string, PesoDetector> = {
@@ -58,129 +55,40 @@ export const PESOS: Record<string, PesoDetector> = {
   D5: { puntos: 25, familia: "D", grupo: "declaraciones" },
 };
 
-export const FACTOR_NIVEL: Record<Nivel, number> = { alta: 1, media: 0.6, baja: 0.3 };
+export const FACTOR_NIVEL: Record<Nivel, number> = core.FACTOR_NIVEL_COMUN;
 
 /** Licitaciones que una señal de conjunto puede abarcar sin repartirse. */
 export const ALCANCE_PLENO = 5;
 
 /** Lo que el puntaje necesita de cada alerta. */
-export interface AlertaPuntuable {
-  id: string;
-  detector: string;
-  nivel: Nivel;
-  titulo: string;
+export interface AlertaPuntuable extends Omit<core.SenalPuntuable, "n_afectadas"> {
   /** Cantidad de licitaciones que afecta la alerta (para repartir las señales de conjunto). */
   n_licitaciones: number;
-  /**
-   * El caso detrás de la alerta, para ver repeticiones: en las alertas sobre una
-   * licitación (A1, B7…), el detector y las empresas; si falta, el id.
-   */
-  caso?: string;
 }
 
-export type EstadoAporte = "suma" | "ya_contada" | "mismo_grupo" | "contexto" | "sin_peso";
+export type PuntajeLicitacion = core.PuntajeUnidad;
 
-export interface Aporte {
-  alerta: string;
-  caso?: string;
-  detector: string;
-  nivel: Nivel;
-  titulo: string;
-  /** Puntos que suma (0 si no suma). */
-  puntos: number;
-  /** Lo que habría sumado sola: puntos × nivel × alcance. */
-  bruto: number;
-  alcance: number;
-  estado: EstadoAporte;
-  /** Explicación de la cuenta, en palabras. */
-  explicacion: string;
-}
+const config = (pesos: Record<string, core.PesoDetector>): core.ConfigPuntaje => ({
+  pesos, factorNivel: FACTOR_NIVEL, alcancePleno: ALCANCE_PLENO, plural: DNCP_BASE.unidad.plural, textoContexto: DNCP_BASE.textoContexto,
+});
 
-export interface PuntajeLicitacion {
-  puntaje: number;
-  /** Familias (A competencia, B proceso, C proveedor, D conflicto de interés) que suman. */
-  familias: string[];
-  /** Detectores que suman, ordenados por aporte. */
-  detectores: string[];
-  desglose: Aporte[];
-}
+const aNucleo = ({ n_licitaciones, ...a }: AlertaPuntuable): core.SenalPuntuable => ({ ...a, n_afectadas: n_licitaciones });
 
-const redondear = (x: number) => Math.round(x * 10) / 10;
-
-export function alcance(n: number, diluye: boolean | undefined): number {
-  if (!diluye || n <= ALCANCE_PLENO) return 1;
-  return Math.sqrt(ALCANCE_PLENO / n);
-}
+export const alcance = (n: number, diluye: boolean | undefined) => core.alcance(n, diluye, ALCANCE_PLENO);
 
 /** Puntaje de una licitación a partir de las alertas que la afectan. Función pura. */
-export function puntuarLicitacion(alertas: AlertaPuntuable[], pesos: Record<string, PesoDetector> = PESOS): PuntajeLicitacion {
-  const aportes: Aporte[] = alertas.map((a) => {
-    const w = pesos[a.detector];
-    const nivelTxt = `nivel ${a.nivel} (×${FACTOR_NIVEL[a.nivel]})`;
-    if (!w || (!w.contexto && w.puntos <= 0)) {
-      return { alerta: a.id, caso: a.caso, detector: a.detector, nivel: a.nivel, titulo: a.titulo, puntos: 0, bruto: 0, alcance: 1, estado: "sin_peso", explicacion: `${a.detector} no tiene peso asignado.` };
-    }
-    if (w.contexto) {
-      return { alerta: a.id, caso: a.caso, detector: a.detector, nivel: a.nivel, titulo: a.titulo, puntos: 0, bruto: 0, alcance: 1, estado: "contexto", explicacion: `${a.detector} describe a la institución o a un contacto: es contexto y no suma.` };
-    }
-    const alc = alcance(a.n_licitaciones, w.diluye);
-    const bruto = redondear(w.puntos * FACTOR_NIVEL[a.nivel] * alc);
-    const alcTxt = alc < 1 ? ` × ${alc.toFixed(2)} (la señal abarca ${a.n_licitaciones} licitaciones)` : "";
-    return {
-      alerta: a.id, caso: a.caso, detector: a.detector, nivel: a.nivel, titulo: a.titulo, puntos: 0, bruto, alcance: alc, estado: "suma",
-      explicacion: `${w.puntos} puntos de ${a.detector} × ${nivelTxt}${alcTxt} = ${bruto}.`,
-    };
-  });
-
-  // Mayor aporte primero; a igual aporte, orden estable por id.
-  const candidatos = aportes.filter((x) => x.estado === "suma").sort((x, y) => y.bruto - x.bruto || x.alerta.localeCompare(y.alerta));
-  const detectoresUsados = new Map<string, string>(); // detector -> alerta que sumó
-  const gruposUsados = new Map<string, string>(); // grupo -> detector que sumó
-  for (const x of candidatos) {
-    const w = pesos[x.detector];
-    const previa = detectoresUsados.get(x.detector);
-    if (previa) {
-      x.estado = "ya_contada";
-      x.explicacion += ` No suma: ${x.detector} ya cuenta por ${previa}.`;
-      continue;
-    }
-    const delGrupo = w.grupo ? gruposUsados.get(w.grupo) : undefined;
-    if (delGrupo) {
-      x.estado = "mismo_grupo";
-      x.explicacion += ` No suma: mide lo mismo que ${delGrupo} (grupo ${w.grupo}), que ya cuenta.`;
-      continue;
-    }
-    x.puntos = x.bruto;
-    detectoresUsados.set(x.detector, x.alerta);
-    if (w.grupo) gruposUsados.set(w.grupo, x.detector);
-  }
-
-  const orden: Record<EstadoAporte, number> = { suma: 0, ya_contada: 1, mismo_grupo: 2, contexto: 3, sin_peso: 4 };
-  const desglose = [...aportes].sort((x, y) => orden[x.estado] - orden[y.estado] || y.bruto - x.bruto || x.alerta.localeCompare(y.alerta));
-  const suman = desglose.filter((x) => x.estado === "suma");
-  return {
-    puntaje: redondear(suman.reduce((s, x) => s + x.puntos, 0)),
-    familias: [...new Set(suman.map((x) => pesos[x.detector].familia))].sort(),
-    detectores: suman.map((x) => x.detector),
-    desglose,
-  };
+export function puntuarLicitacion(alertas: AlertaPuntuable[], pesos: Record<string, core.PesoDetector> = PESOS): PuntajeLicitacion {
+  return core.puntuar(alertas.map(aNucleo), config(pesos));
 }
 
 /** Puntaje de cada licitación, a partir de las alertas agrupadas por ocid. Función pura. */
 export function puntuarTodas(
-  porLicitacion: Map<string, AlertaPuntuable[]>, pesos: Record<string, PesoDetector> = PESOS,
+  porLicitacion: Map<string, AlertaPuntuable[]>, pesos: Record<string, core.PesoDetector> = PESOS,
 ): Map<string, PuntajeLicitacion> {
-  const out = new Map<string, PuntajeLicitacion>();
-  for (const [ocid, as] of porLicitacion) {
-    const p = puntuarLicitacion(as, pesos);
-    if (p.desglose.length) out.set(ocid, p);
-  }
-  return out;
+  return core.puntuarTodas(new Map([...porLicitacion].map(([k, as]) => [k, as.map(aNucleo)])), config(pesos));
 }
 
 /** Copia de los pesos sin un detector (para calibrar dejando afuera el que define la etiqueta). */
 export function pesosSin(detectores: string[], pesos: Record<string, PesoDetector> = PESOS): Record<string, PesoDetector> {
-  const out = { ...pesos };
-  for (const d of detectores) delete out[d];
-  return out;
+  return core.pesosSin(detectores, pesos) as Record<string, PesoDetector>;
 }

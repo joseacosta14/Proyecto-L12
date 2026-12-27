@@ -48,15 +48,15 @@ test("licitaciones citadas en la evidencia de cada detector", () => {
 // --- Validación de parámetros -------------------------------------------------------
 
 test("filtros de alertas: valores por defecto y normalización", () => {
-  assert.deepEqual(filtrosAlertas(new URLSearchParams("")), { detector: undefined, nivel: undefined, q: undefined, limite: 50, desde: 0 });
+  assert.deepEqual(filtrosAlertas(new URLSearchParams("")), { dominio: "dncp", detector: undefined, nivel: undefined, q: undefined, limite: 50, desde: 0 });
   assert.deepEqual(
     filtrosAlertas(new URLSearchParams("detector=a1&nivel=ALTA&q=%20farma%20&limite=10&desde=20")),
-    { detector: "A1", nivel: "alta", q: "farma", limite: 10, desde: 20 },
+    { dominio: "dncp", detector: "A1", nivel: "alta", q: "farma", limite: 10, desde: 20 },
   );
 });
 
 test("filtros de alertas: valores inválidos dan 400", () => {
-  for (const qs of ["detector=X", "nivel=urgente", "limite=0", "limite=500", "desde=-1", "limite=abc"]) {
+  for (const qs of ["detector=X", "detector=L1", "dominio=otro", "nivel=urgente", "limite=0", "limite=500", "desde=-1", "limite=abc"]) {
     assert.throws(() => filtrosAlertas(new URLSearchParams(qs)), (e: { estado: number }) => e.estado === 400, qs);
   }
 });

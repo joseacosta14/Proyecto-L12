@@ -18,6 +18,7 @@
 import { createHash } from "node:crypto";
 import type { Session } from "neo4j-driver";
 import neo4j from "neo4j-driver";
+import { agruparComunidades as agrupar, comunidadesLouvain as louvain } from "../core/gds.js";
 import { claveEmpresa } from "../etl/fuentes/contraloria.js";
 import { ADJUDICACION_CANCELADA } from "./umbrales.js";
 
@@ -131,43 +132,28 @@ export async function cargarCoofertas(session: Session, p: ParametrosCoofertas):
 }
 
 /**
- * Comunidades del grafo de co-ofertas con Louvain (GDS). El grafo se proyecta
- * en memoria con un nombre único y se borra al terminar. Con concurrencia 1 el
- * resultado es reproducible entre corridas.
+ * Comunidades del grafo de co-ofertas con Louvain (GDS), con el proyector del
+ * núcleo (src/core/gds.ts).
  */
-export async function comunidadesLouvain(session: Session, p: ParametrosCoofertas): Promise<Map<string, number>> {
-  const nombre = `coofertas_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
-  try {
-    await session.run(`
+export function comunidadesLouvain(session: Session, p: ParametrosCoofertas): Promise<Map<string, number>> {
+  return louvain(session, {
+    prefijo: "coofertas",
+    clave: "ruc",
+    pares: `
       MATCH (a:Empresa)-[:OFERTO_EN]->(l:Licitacion)<-[:OFERTO_EN]-(b:Empresa)
       WHERE a.ruc < b.ruc AND coalesce(a.tipo_persona, '') <> 'consorcio' AND coalesce(b.tipo_persona, '') <> 'consorcio'
         AND ${NO_CONSULTOR}
         AND COUNT { (e:Empresa)-[:OFERTO_EN]->(l) WHERE coalesce(e.tipo_persona, '') <> 'consorcio' } <= $maxOferentes
-      WITH a, b, count(DISTINCT l) AS w WHERE w >= $minCoOfertas
-      WITH gds.graph.project($nombre, a, b, {relationshipProperties: {w: toFloat(w)}}, {undirectedRelationshipTypes: ['*']}) AS g
-      RETURN g.nodeCount AS nodos`,
-      { nombre, maxOferentes: neo4j.int(p.maxOferentes), minCoOfertas: neo4j.int(p.minCoOfertas) });
-    const r = await session.run(`
-      CALL gds.louvain.stream($nombre, {relationshipWeightProperty: 'w', concurrency: 1})
-      YIELD nodeId, communityId
-      RETURN gds.util.asNode(nodeId).ruc AS ruc, communityId`, { nombre });
-    return new Map(r.records.map((x) => [x.get("ruc") as string, Number(x.get("communityId"))]));
-  } finally {
-    await session.run("CALL gds.graph.drop($nombre, false) YIELD graphName RETURN graphName", { nombre });
-  }
+      WITH a, b, count(DISTINCT l) AS w WHERE w >= $minCoOfertas`,
+    parametros: { maxOferentes: neo4j.int(p.maxOferentes), minCoOfertas: neo4j.int(p.minCoOfertas) },
+  });
 }
 
 /** Agrupa las empresas por comunidad, con los identificadores de una misma empresa unidos. */
 export function agruparComunidades(com: Map<string, number>, d?: Pick<DatosCoofertas, "empresas">): string[][] {
   const canon = new Map<string, string>();
   for (const e of d?.empresas.values() ?? []) for (const a of e.alias ?? []) canon.set(a, e.ruc);
-  const g = new Map<number, Set<string>>();
-  for (const [ruc, c] of com) {
-    let s = g.get(c);
-    if (!s) g.set(c, (s = new Set()));
-    s.add(canon.get(ruc) ?? ruc);
-  }
-  return [...g.values()].map((m) => [...m].sort());
+  return agrupar(com, canon);
 }
 
 /** Id estable de un grupo de empresas: no depende del número de comunidad de Louvain. */

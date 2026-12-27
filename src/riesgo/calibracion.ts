@@ -169,18 +169,9 @@ export function percentiles(puntajes: Map<string, number>, universo: number): (p
   };
 }
 
-/** AUC de Mann-Whitney: P(puntaje positivo > puntaje negativo), empates cuentan 0,5. */
-export function auc(pos: number[], neg: number[]): number | null {
-  if (!pos.length || !neg.length) return null;
-  const s = [...neg].sort((a, b) => a - b);
-  let total = 0;
-  for (const p of pos) {
-    let menores = 0, iguales = 0;
-    for (const n of s) { if (n < p) menores++; else if (n === p) iguales++; else break; }
-    total += menores + iguales / 2;
-  }
-  return total / (pos.length * neg.length);
-}
+import { auc } from "../core/puntaje.js";
+
+export { auc };
 
 /**
  * Evalúa el puntaje contra casos conocidos. `casos` ya resueltos a ocid

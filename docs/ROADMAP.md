@@ -27,6 +27,8 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | 10 | **Ministerio de Hacienda – Ejecución presupuestaria y pagos** | Pagos efectivos a proveedores | Pagado vs adjudicado | ❓ |
 | 11 | **Gaceta Oficial / designaciones** | Nombramientos de autoridades | Fechas de poder vs fechas de adjudicación | ❓ |
 
+El dominio AML (Fase 10) no tiene fuente pública: se carga desde la exportación de un sujeto obligado en el formato de [AML.md](AML.md), o con datos sintéticos.
+
 > Al crear este documento (2026-12) no se pudo conectar con `contrataciones.gov.py` desde la máquina de desarrollo (timeout). Hay que revisar la conectividad antes de la Fase 2.
 
 ## Modelo de grafo ampliado (además de claude.md)
@@ -80,6 +82,9 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | D4 | Cambio de poder | El patrón de adjudicaciones de un proveedor cambia cuando asume una autoridad vinculada |
 | D5 | Declaración jurada | Funcionario que declara participación en una empresa que contrata con el Estado |
 
+### L. Lavado de dinero (dominio AML, Fase 10)
+L1 estructuración de efectivo, L2 ciclo de fondos, L3 cuenta de paso, L4 perfil inconsistente, L5 datos compartidos, L6 PEP con fondos de terceros y L7 red cerrada de cuentas. Detalle en [AML.md](AML.md).
+
 ### Puntaje
 `riesgo(licitacion) = Σ peso_i × indicador_i`. Los pesos se calibran contra casos públicos conocidos (sanciones de la DNCP, causas judiciales) y se documenta cada ajuste. Implementado en la Fase 9: [PUNTAJE.md](PUNTAJE.md).
 
@@ -96,4 +101,4 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | 7 | Fuentes TSJE y Contraloría; detectores D2 a D5 | ✅ Contraloría (DJCI) y detectores D2, D4 y D5, ver [DETECTORES.md](DETECTORES.md); TSJE bloqueado, D3 pendiente |
 | 8 | GDS: comunidades, centralidad, rotación (A3, A4, A6) | ✅ A3, A4 y A6 con Louvain sobre co-ofertas, ver [DETECTORES.md](DETECTORES.md); centralidad pendiente |
 | 9 | Puntaje de riesgo explicable, calibración y reportes por licitación | ✅ puntaje, ranking, reporte y herramientas de calibración, ver [PUNTAJE.md](PUNTAJE.md); faltan casos conocidos para calibrar los pesos |
-| 10 | Generalización del core para otros dominios (AML) | |
+| 10 | Generalización del core para otros dominios (AML) | ✅ núcleo agnóstico en `src/core/` con la DNCP como primer dominio, ver [ARQUITECTURA.md](ARQUITECTURA.md); dominio AML con detectores L1 a L7 probado con datos sintéticos, ver [AML.md](AML.md); falta el visor para AML y datos reales |

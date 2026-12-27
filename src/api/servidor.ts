@@ -13,6 +13,11 @@
  *   GET /api/riesgo/pesos
  *   GET /api/licitaciones/:ocid/riesgo
  *   GET /api/licitaciones/:ocid/reporte.md
+ *   GET /api/dominios
+ *   GET /api/dominios/:id/riesgo?limite=50&desde=0
+ *
+ * Las rutas de alertas y estadísticas son de la DNCP salvo que se pase
+ * ?dominio=aml.
  *
  * Todo lo demás se sirve como archivo estático desde web/.
  */
@@ -26,11 +31,15 @@ import {
 } from "./consultas.js";
 import { archivoReporte, ranking, reporteLicitacion, reporteMarkdown, tablaPesos, type FiltrosRanking } from "../riesgo/reporte.js";
 import { ALCANCE_PLENO, FACTOR_NIVEL } from "../riesgo/puntaje.js";
+import { rankingUnidades } from "../core/calculo.js";
+import { configPuntaje } from "../core/dominio.js";
+import { DOMINIOS } from "../dominios/index.js";
 
 export class ErrorPeticion extends Error {
   constructor(public estado: number, mensaje: string) { super(mensaje); }
 }
 
+/** Detectores de la DNCP (el ranking de /api/riesgo es de licitaciones). */
 const DETECTORES = /^[A-D]\d{1,2}$/;
 const NIVELES = new Set(["alta", "media", "baja"]);
 
@@ -41,15 +50,25 @@ function entero(v: string | null, def: number, min: number, max: number, nombre:
   return n;
 }
 
+/** Dominio de ?dominio= (por omisión la DNCP). */
+export function dominioDe(id: string | null) {
+  const d = DOMINIOS.find((x) => x.id === (id || "dncp"));
+  if (!d) throw new ErrorPeticion(400, `dominio desconocido (disponibles: ${DOMINIOS.map((x) => x.id).join(", ")})`);
+  return d;
+}
+
 /** Valida los filtros de /api/alertas. Función pura. */
 export function filtrosAlertas(qs: URLSearchParams): FiltrosAlertas {
+  const dom = dominioDe(qs.get("dominio"));
   const detector = qs.get("detector")?.toUpperCase() || undefined;
-  if (detector && !DETECTORES.test(detector)) throw new ErrorPeticion(400, "detector inválido (ejemplo: A1)");
+  if (detector && !dom.detectores.some((d) => d.id === detector)) {
+    throw new ErrorPeticion(400, `detector inválido para ${dom.id} (disponibles: ${dom.detectores.map((d) => d.id).join(", ")})`);
+  }
   const nivel = qs.get("nivel")?.toLowerCase() || undefined;
   if (nivel && !NIVELES.has(nivel)) throw new ErrorPeticion(400, "nivel debe ser alta, media o baja");
   const q = qs.get("q")?.trim().slice(0, 100) || undefined;
   return {
-    detector, nivel, q,
+    dominio: dom.id, detector, nivel, q,
     limite: entero(qs.get("limite"), 50, 1, 200, "limite"),
     desde: entero(qs.get("desde"), 0, 0, 1_000_000, "desde"),
   };
@@ -88,7 +107,7 @@ type Ruta = { re: RegExp; fn: (driver: Driver, m: RegExpMatchArray, qs: URLSearc
 
 const RUTAS: Ruta[] = [
   { re: /^\/api\/salud$/, fn: async (d) => { await d.verifyConnectivity(); return { ok: true }; } },
-  { re: /^\/api\/estadisticas$/, fn: (d) => estadisticas(d) },
+  { re: /^\/api\/estadisticas$/, fn: (d, _m, qs) => estadisticas(d, dominioDe(qs.get("dominio")).id) },
   { re: /^\/api\/alertas$/, fn: (d, _m, qs) => listarAlertas(d, filtrosAlertas(qs)) },
   { re: /^\/api\/alertas\/([^/]+)\/subgrafo$/, fn: (d, m) => subgrafoAlerta(d, m[1]) },
   { re: /^\/api\/alertas\/([^/]+)$/, fn: (d, m) => obtenerAlerta(d, m[1]) },
@@ -106,6 +125,20 @@ const RUTAS: Ruta[] = [
       const r = await reporteLicitacion(d, validarOcid(m[1]));
       return r && new Texto(reporteMarkdown(r), "text/markdown; charset=utf-8", archivoReporte(r.licitacion.ocid));
     },
+  },
+  {
+    re: /^\/api\/dominios$/,
+    fn: async () => DOMINIOS.map((x) => ({
+      id: x.id, nombre: x.nombre, descripcion: x.descripcion, unidad: x.unidad, involucrado: x.involucrado, familias: x.familias,
+      detectores: x.detectores.map((det) => ({ id: det.id, nombre: det.nombre, descripcion: det.descripcion, peso: x.pesos[det.id] })),
+      factor_nivel: configPuntaje(x).factorNivel, alcance_pleno: configPuntaje(x).alcancePleno,
+    })),
+  },
+  {
+    re: /^\/api\/dominios\/([a-z0-9_]+)\/riesgo$/,
+    fn: (d, m, qs) => rankingUnidades(d, dominioDe(m[1]), {
+      limite: entero(qs.get("limite"), 50, 1, 200, "limite"), desde: entero(qs.get("desde"), 0, 0, 1_000_000, "desde"),
+    }),
   },
   {
     re: /^\/api\/buscar$/,

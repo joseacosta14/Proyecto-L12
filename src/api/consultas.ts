@@ -38,7 +38,7 @@ async function leer<T = Record<string, unknown>>(driver: Driver, q: string, p: R
 
 // --- Estadísticas ---------------------------------------------------------------
 
-export async function estadisticas(driver: Driver) {
+export async function estadisticas(driver: Driver, dominio = "dncp") {
   const [nodos] = await leer(driver, `
     CALL () {
       MATCH (l:Licitacion) WHERE l.fecha_publicacion IS NOT NULL
@@ -48,15 +48,16 @@ export async function estadisticas(driver: Driver) {
            COUNT { (:Institucion) } AS instituciones, COUNT { (:Persona) } AS personas,
            COUNT { ()-[:OFERTO_EN]->() } AS ofertas, desde, hasta`);
   const alertas = await leer(driver, `
-    MATCH (a:Alerta)
+    MATCH (a:Alerta {dominio: $dominio})
     RETURN a.detector AS detector, a.nivel AS nivel, count(*) AS n, toString(max(a.generada)) AS generada
-    ORDER BY detector, nivel`);
+    ORDER BY detector, nivel`, { dominio });
   return { nodos, alertas };
 }
 
 // --- Alertas --------------------------------------------------------------------
 
 export interface FiltrosAlertas {
+  dominio: string;
   detector?: string;
   nivel?: string;
   /** Texto libre: busca en el título o en el RUC de las empresas involucradas. */
@@ -67,11 +68,12 @@ export interface FiltrosAlertas {
 
 export async function listarAlertas(driver: Driver, f: FiltrosAlertas) {
   const where = `
-    WHERE ($detector IS NULL OR a.detector = $detector)
+    WHERE a.dominio = $dominio
+      AND ($detector IS NULL OR a.detector = $detector)
       AND ($nivel IS NULL OR a.nivel = $nivel)
       AND ($q IS NULL OR toLower(a.titulo) CONTAINS toLower($q)
-           OR EXISTS { (a)-[:INVOLUCRA]->(e:Empresa) WHERE e.ruc = $q })`;
-  const p = { detector: f.detector ?? null, nivel: f.nivel ?? null, q: f.q ?? null };
+           OR EXISTS { (a)-[:INVOLUCRA]->(e) WHERE e.ruc = $q OR e.id = $q })`;
+  const p = { dominio: f.dominio, detector: f.detector ?? null, nivel: f.nivel ?? null, q: f.q ?? null };
   const [{ total }] = await leer<{ total: number }>(driver, `MATCH (a:Alerta) ${where} RETURN count(a) AS total`, p);
   const filas = await leer(driver, `
     MATCH (a:Alerta) ${where}
@@ -88,6 +90,7 @@ interface FilaAlerta {
   alerta: NodoNeo4j;
   sujeto: NodoNeo4j | null;
   empresas: { ruc: string; razon_social: string | null; elementId: string }[];
+  involucrados: { etiqueta: string; clave: string; nombre: string | null; elementId: string }[];
 }
 
 export async function obtenerAlerta(driver: Driver, id: string) {
@@ -96,15 +99,18 @@ export async function obtenerAlerta(driver: Driver, id: string) {
     OPTIONAL MATCH (a)-[:SENALA]->(s)
     RETURN a AS alerta, s AS sujeto,
            COLLECT { MATCH (a)-[:INVOLUCRA]->(e:Empresa)
-                     RETURN {ruc: e.ruc, razon_social: e.razon_social, elementId: elementId(e)} } AS empresas`,
+                     RETURN {ruc: e.ruc, razon_social: e.razon_social, elementId: elementId(e)} } AS empresas,
+           COLLECT { MATCH (a)-[:INVOLUCRA]->(e)
+                     RETURN {etiqueta: labels(e)[0], clave: coalesce(e.ruc, e.id), nombre: coalesce(e.razon_social, e.nombre), elementId: elementId(e)} } AS involucrados`,
   { id });
   if (!f) return null;
   const p = f.alerta.properties;
   return {
-    id: p.id, detector: p.detector, nivel: p.nivel, titulo: p.titulo, motivos: p.motivos,
+    id: p.id, dominio: p.dominio ?? "dncp", detector: p.detector, nivel: p.nivel, titulo: p.titulo, motivos: p.motivos,
     fuentes: p.fuentes, generada: String(p.generada),
     sujeto: f.sujeto ? nodoVisor(f.sujeto) : null,
     empresas: f.empresas,
+    involucrados: f.involucrados,
     evidencia: JSON.parse(String(p.evidencia ?? "{}")) as Record<string, unknown>,
   };
 }

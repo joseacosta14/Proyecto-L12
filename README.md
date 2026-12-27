@@ -8,6 +8,7 @@ Modela las contrataciones públicas de Paraguay (datos abiertos OCDS de la DNCP)
 - Hoja de ruta, fuentes y detectores: [docs/ROADMAP.md](docs/ROADMAP.md)
 - Notas sobre los datos y decisiones del ETL: [docs/DATOS_OCDS.md](docs/DATOS_OCDS.md)
 - Fuentes SET, SFP, sanciones y Contraloría: [docs/FUENTES.md](docs/FUENTES.md)
+- Núcleo y dominios: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) · dominio de prevención de lavado de dinero: [docs/AML.md](docs/AML.md)
 
 ## Requisitos
 
@@ -19,7 +20,7 @@ Docker con Compose, y Node.js 20 o superior.
 cp .env.example .env          # y poner una contraseña propia en NEO4J_PASSWORD
 npm install
 npm run db:up                 # Neo4j 5 + APOC + GDS en http://localhost:7475 (bolt 7688)
-npm run db:init               # constraints e índices
+npm run db:init               # constraints e índices de todos los dominios
 ```
 
 ## Cargar datos
@@ -70,6 +71,20 @@ npm run reporte -- --top 20       # las 20 de mayor puntaje
 
 Los reportes ocultan las cédulas de las personas (`--con-cedulas` las deja, solo para uso interno).
 
+## Otros dominios: prevención de lavado de dinero (AML)
+
+El análisis corre sobre un núcleo agnóstico (`src/core/`): la DNCP es un dominio y AML es otro, en la misma base. El dominio AML puntúa clientes de un sujeto obligado con siete detectores (estructuración de efectivo, ciclos de fondos, cuentas de paso, perfil inconsistente, datos compartidos, PEP con fondos de terceros y redes cerradas de cuentas) y se cruza con la DNCP por RUC, cédula, teléfono y dirección. Sin datos públicos, se prueba con datos sintéticos:
+
+```bash
+npm run aml:generar                              # CSV sintéticos con tipologías plantadas en data/aml/sintetico/
+npm run ingest:aml -- data/aml/sintetico         # o la carpeta de una exportación real (--fuente, --desde-cero)
+npm run detect -- --dominio aml                  # L1 a L7 y puntaje por cliente
+npm run riesgo -- --dominio aml                  # ranking de clientes
+npm run aml:evaluar                              # ¿encuentra las tipologías plantadas?
+```
+
+Formato de los CSV, detectores, pesos y resultados: [docs/AML.md](docs/AML.md). Cómo agregar un dominio: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
+
 ## Visor y API
 
 ```bash
@@ -93,6 +108,10 @@ La API es de solo lectura (todo lo que no es `GET` responde 405) y devuelve JSON
 | `GET /api/riesgo/pesos` | Pesos de cada detector, factores de nivel y alcance |
 | `GET /api/licitaciones/:ocid/riesgo` | Reporte de una licitación: puntaje, puesto, desglose, oferentes y contexto |
 | `GET /api/licitaciones/:ocid/reporte.md` | El mismo reporte en Markdown, con las cédulas ocultas |
+| `GET /api/dominios` | Dominios del motor con su unidad, familias, detectores y pesos |
+| `GET /api/dominios/:id/riesgo?limite=50&desde=0` | Unidades de un dominio (licitaciones, clientes) ordenadas por puntaje |
+
+Las rutas de alertas y estadísticas son de la DNCP; con `?dominio=aml` devuelven las del dominio AML. El visor muestra solo la DNCP.
 
 Las adjudicaciones no se dibujan como nodos: la API las resume en una arista `GANO` de la empresa a la licitación, con el monto y la cantidad de lotes.
 
