@@ -7,4 +7,5 @@ data/neo4j/
 data/alertas/
 data/calibracion/corridas/
 data/reportes/
+data/informes/
 data/aml/

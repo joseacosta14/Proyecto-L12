@@ -9,6 +9,7 @@ Modela las contrataciones públicas de Paraguay (datos abiertos OCDS de la DNCP)
 - Notas sobre los datos y decisiones del ETL: [docs/DATOS_OCDS.md](docs/DATOS_OCDS.md)
 - Fuentes SET, SFP, sanciones y Contraloría: [docs/FUENTES.md](docs/FUENTES.md)
 - Relevamiento de bases públicas de Paraguay (compras y lavado de dinero): [docs/FUENTES_PY.md](docs/FUENTES_PY.md)
+- Informe técnico en PDF para adjuntar a una denuncia: [docs/INFORME.md](docs/INFORME.md)
 - Núcleo y dominios: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) · dominio de prevención de lavado de dinero: [docs/AML.md](docs/AML.md)
 
 ## Requisitos
@@ -68,6 +69,8 @@ npm run riesgo                    # recalcula el puntaje sin correr los detector
 npm run calibrar                  # solapamiento entre detectores, sensibilidad y casos conocidos
 npm run reporte -- <ocid>         # reporte en Markdown de una licitación en data/reportes/
 npm run reporte -- --top 20       # las 20 de mayor puntaje
+npm run informe -- <ocid>         # informe técnico en PDF para adjuntar a una denuncia (docs/INFORME.md)
+npm run informe -- --top 5        # las 5 de mayor puntaje, una por caso
 ```
 
 Los reportes ocultan las cédulas de las personas (`--con-cedulas` las deja, solo para uso interno).

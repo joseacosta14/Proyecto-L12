@@ -17,6 +17,7 @@
     "riesgo": "tsx scripts/riesgo.ts",
     "calibrar": "tsx scripts/calibrar.ts",
     "reporte": "tsx scripts/reporte.ts",
+    "informe": "tsx scripts/informe.ts",
     "api": "tsx scripts/api.ts",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "stats": "tsx scripts/stats.ts",

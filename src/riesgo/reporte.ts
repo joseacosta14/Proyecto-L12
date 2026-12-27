@@ -97,13 +97,15 @@ export async function ranking(driver: Driver, f: FiltrosRanking) {
 
 interface AlertaDetalle {
   id: string; detector: string; nivel: string; titulo: string; motivos: string[]; fuentes: string[];
-  sujeto_tipo: string; sujeto_clave: string; n_licitaciones?: number;
+  sujeto_tipo: string; sujeto_clave: string; n_licitaciones?: number; generada?: string | null;
 }
 
 export interface AporteDetallado extends Aporte {
   motivos: string[];
   fuentes: string[];
   n_licitaciones: number;
+  /** Cuándo corrió el detector que generó la alerta. */
+  generada?: string | null;
 }
 
 export interface ReporteLicitacion {
@@ -111,6 +113,8 @@ export interface ReporteLicitacion {
     ocid: string; elementId: string; id_llamado: string | null; titulo: string | null; modalidad: string | null;
     estado: string | null; fecha_publicacion: string | null; monto_estimado: number | null; moneda: string | null;
     institucion: string | null; institucion_id: string | null; fuente: string | null;
+    /** Enlace al llamado en el portal de la DNCP y fecha en que se cargó al grafo. */
+    url?: string | null; fecha_carga?: string | null;
   };
   puntaje: number;
   familias: string[];
@@ -141,12 +145,13 @@ export async function reporteLicitacion(driver: Driver, ocid: string): Promise<R
               THEN COUNT { MATCH (x:Licitacion) WHERE x.riesgo_puntaje > l.riesgo_puntaje } + 1 END AS posicion
     RETURN {ocid: l.ocid, elementId: elementId(l), id_llamado: l.id_llamado, titulo: l.titulo, modalidad: l.modalidad,
             estado: l.estado, fecha_publicacion: toString(date(l.fecha_publicacion)), monto_estimado: l.monto_estimado,
-            moneda: l.moneda, institucion: i.nombre, institucion_id: i.id_dncp, fuente: l.fuente} AS l,
+            moneda: l.moneda, institucion: i.nombre, institucion_id: i.id_dncp, fuente: l.fuente,
+            url: l.url, fecha_carga: toString(l.fecha_carga)} AS l,
            l.riesgo_puntaje AS puntaje, l.riesgo_familias AS familias, l.riesgo_desglose AS desglose,
            toString(l.riesgo_calculado) AS calculado, posicion, total,
            COLLECT { MATCH (a:Alerta)-[:AFECTA]->(l)
                      RETURN a {.id, .detector, .nivel, .titulo, .motivos, .fuentes, .sujeto_tipo, .sujeto_clave,
-                               n_licitaciones: COUNT { (a)-[:AFECTA]->() }} } AS alertas,
+                               n_licitaciones: COUNT { (a)-[:AFECTA]->() }, generada: toString(a.generada)} } AS alertas,
            COLLECT { MATCH (e:Empresa)-[:OFERTO_EN]->(l)
                      RETURN DISTINCT {ruc: e.ruc, razon_social: e.razon_social,
                        gano: EXISTS { (l)-[:TIENE_ADJUDICACION]->(:Adjudicacion)<-[:ADJUDICADA_EN]-(e) },
@@ -166,7 +171,7 @@ export async function reporteLicitacion(driver: Driver, ocid: string): Promise<R
   try { aportes = f.desglose ? JSON.parse(f.desglose) as Aporte[] : []; } catch { aportes = []; }
   const desglose: AporteDetallado[] = aportes.map((x) => {
     const a = porId.get(x.alerta);
-    return { ...x, motivos: a?.motivos ?? [], fuentes: a?.fuentes ?? [], n_licitaciones: a?.n_licitaciones ?? 1 };
+    return { ...x, motivos: a?.motivos ?? [], fuentes: a?.fuentes ?? [], n_licitaciones: a?.n_licitaciones ?? 1, generada: a?.generada ?? null };
   });
 
   return {
@@ -278,7 +283,7 @@ export function reporteMarkdown(r: ReporteLicitacion, { conCedulas = false } = {
 }
 
 /** Qué mirar en los documentos según el detector. */
-const VERIFICAR: Record<string, string> = {
+export const VERIFICAR: Record<string, string> = {
   A1: "A1: si las empresas que comparten contacto, dirección o persona tienen los mismos dueños o representantes (registro de proveedores).",
   A2: "A2: si el llamado tuvo difusión suficiente y por qué no se presentaron otros oferentes.",
   A3: "A3: el orden de las victorias del grupo y si los precios de los perdedores son de cobertura.",
