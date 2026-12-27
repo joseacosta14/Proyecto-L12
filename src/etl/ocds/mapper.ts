@@ -187,6 +187,15 @@ export function mapRelease(r: OcdsRelease): GraphBatch {
   for (const ruc of montosOferta.keys()) oferentes.add(ruc);
 
   // --- Adjudicaciones ---
+  // Firma de contrato más temprana por award.id: la fecha de la adjudicación en el OCDS a veces
+  // es posterior a la firma (no es la de la resolución), y la firma la acota.
+  const firmaPorAward = new Map<string, string>();
+  for (const c of r.contracts ?? []) {
+    const f = parseDate(c.dateSigned);
+    if (!c.awardID || !f) continue;
+    const k = String(c.awardID), prev = firmaPorAward.get(k);
+    if (!prev || f < prev) firmaPorAward.set(k, f);
+  }
   for (const a of r.awards ?? []) {
     if (!a.id) continue;
     // Los ids de award no son únicos entre procesos ("1230-2024-1" aparece en varios ocid): se prefija con el ocid.
@@ -196,6 +205,7 @@ export function mapRelease(r: OcdsRelease): GraphBatch {
       id_original: String(a.id),
       ocid,
       fecha_adjudicacion: parseDate(a.date),
+      fecha_firma_contrato: firmaPorAward.get(String(a.id)) ?? null,
       monto_adjudicado: parseAmount(a.value?.amount),
       moneda: a.value?.currency ?? null,
       estado: a.statusDetails ?? a.status ?? null,

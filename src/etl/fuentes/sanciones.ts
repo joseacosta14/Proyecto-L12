@@ -13,9 +13,13 @@
  *   desde          inicio de la sanción (AAAA-MM-DD o DD/MM/AAAA)     obligatoria
  *   hasta          fin (vacío si es por tiempo indeterminado)
  *   resolucion     número de resolución de la DNCP
+ *   levantada      fecha en que se revocó o se rehabilitó al proveedor antes del fin
  *   razon_social, motivo, url                                         opcionales
  *
  * Se aceptan también los nombres alternativos de ALIAS.
+ *
+ * También lee las páginas de la API v3 de la DNCP (`search/suppliers`, filtradas por tipo de
+ * sanción), que traen los eventos de cada sanción: ver `sancionesApi`.
  */
 import { createHash } from "node:crypto";
 import { normalizeRuc } from "../normalize.js";
@@ -33,9 +37,12 @@ export interface SancionRow {
   resolucion: string | null;
   motivo: string | null;
   url: string | null;
+  /** Desde este día la sanción ya no rige: se revocó o se rehabilitó al proveedor (p. ej. por medida cautelar). */
+  levantada: string | null;
+  levantada_motivo: string | null;
 }
 
-const ALIAS: Record<keyof Omit<SancionRow, "id" | "tipo_original">, string[]> = {
+const ALIAS: Record<keyof Omit<SancionRow, "id" | "tipo_original" | "levantada_motivo">, string[]> = {
   ruc: ["ruc", "ruc_proveedor", "proveedor_ruc", "ruc proveedor"],
   razon_social: ["razon_social", "razon social", "proveedor", "nombre", "razón social"],
   tipo: ["tipo", "tipo_sancion", "tipo sancion", "tipo de sanción", "tipo de sancion", "sancion", "sanción"],
@@ -44,6 +51,7 @@ const ALIAS: Record<keyof Omit<SancionRow, "id" | "tipo_original">, string[]> = 
   resolucion: ["resolucion", "resolución", "nro_resolucion", "numero_resolucion", "nro. resolución"],
   motivo: ["motivo", "descripcion", "descripción", "causa"],
   url: ["url", "enlace", "link"],
+  levantada: ["levantada", "fecha_levantada", "revocada", "fecha_revocacion", "habilitada"],
 };
 
 function campo(fila: Record<string, string>, k: keyof typeof ALIAS): string | null {
@@ -82,13 +90,58 @@ export function filaSancion(fila: Record<string, string>): SancionRow | string {
   const hastaTxt = campo(fila, "hasta");
   const hasta = fechaSancion(hastaTxt);
   if (hastaTxt && !hasta) return `fecha de fin inválida (${hastaTxt})`;
+  const levantadaTxt = campo(fila, "levantada");
+  const levantada = fechaSancion(levantadaTxt);
+  if (levantadaTxt && !levantada) return `fecha de levantamiento inválida (${levantadaTxt})`;
   const ruc = normalizeRuc(rucCrudo)!;
   const resolucion = campo(fila, "resolucion");
-  const id = createHash("sha1").update([ruc, tipoSancion(tipo), desde, resolucion ?? ""].join("|")).digest("hex").slice(0, 16);
   return {
-    id, ruc, razon_social: campo(fila, "razon_social"), tipo: tipoSancion(tipo), tipo_original: tipo,
-    desde, hasta, resolucion, motivo: campo(fila, "motivo"), url: campo(fila, "url"),
+    id: idSancion(ruc, tipoSancion(tipo), desde, resolucion), ruc, razon_social: campo(fila, "razon_social"),
+    tipo: tipoSancion(tipo), tipo_original: tipo, desde, hasta, resolucion, motivo: campo(fila, "motivo"),
+    url: campo(fila, "url"), levantada, levantada_motivo: null,
   };
+}
+
+const idSancion = (ruc: string, tipo: TipoSancion, desde: string, resolucion: string | null) =>
+  createHash("sha1").update([ruc, tipo, desde, resolucion ?? ""].join("|")).digest("hex").slice(0, 16);
+
+/**
+ * Eventos de la API que dejan sin efecto una inhabilitación antes de su fin. "Inhabilitación
+ * Revocada" a veces es el cierre automático (el día después del fin) y a veces una revocación
+ * anticipada; "Habilitación del proveedor" suele ser una suspensión por medida cautelar.
+ * "Inhabilitación Modificada" no se cuenta: el período publicado ya es el modificado.
+ */
+const EVENTO_LEVANTA = /revocad|habilitaci[oó]n del proveedor/i;
+
+/**
+ * Sanciones de una página de la API v3 de la DNCP (`{list: [proveedor…]}`, cada proveedor con
+ * `details.sanctions[]`). Función pura. Una sanción repetida en varias páginas sale una vez.
+ */
+export function sancionesApi(pagina: unknown): SancionRow[] {
+  const out = new Map<string, SancionRow>();
+  const lista = (pagina as { list?: unknown[] })?.list ?? [];
+  for (const p of lista as any[]) {
+    const ruc = normalizeRuc(p?.identifier?.id ?? "");
+    if (!ruc) continue;
+    for (const s of p?.details?.sanctions ?? []) {
+      const desde = fechaSancion(s?.period?.startDate ?? null);
+      if (!desde || !s?.type) continue;
+      const tipo = tipoSancion(s.type);
+      const levanta = (s.events ?? [])
+        .filter((e: any) => EVENTO_LEVANTA.test(e?.title ?? "") && fechaSancion(e?.date ?? null))
+        .sort((a: any, b: any) => String(a.date).localeCompare(String(b.date)))[0];
+      const fila: SancionRow = {
+        id: idSancion(ruc, tipo, desde, null), ruc, razon_social: p.identifier.legalName ?? p.name ?? null,
+        tipo, tipo_original: s.type, desde, hasta: fechaSancion(s?.period?.endDate ?? null), resolucion: null,
+        motivo: s.description ?? null,
+        url: `https://www.contrataciones.gov.py/datos/api/v3/doc/suppliers/${ruc.split("-")[0]}`,
+        levantada: levanta ? fechaSancion(levanta.date) : null,
+        levantada_motivo: levanta ? [levanta.title, levanta.description].filter(Boolean).join(": ") : null,
+      };
+      out.set(fila.id, fila);
+    }
+  }
+  return [...out.values()];
 }
 
 /** Separador más probable según la cabecera. */

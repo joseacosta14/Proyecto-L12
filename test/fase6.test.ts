@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { camposCsv, filasCsv } from "../src/etl/fuentes/csv.js";
 import { claveFonetica, equivalencias, institucionMadre, mismoNombre, similitudEntidad } from "../src/etl/fuentes/entidades.js";
-import { fechaSancion, filaSancion, separadorCsv, tipoSancion } from "../src/etl/fuentes/sanciones.js";
+import { fechaSancion, filaSancion, sancionesApi, separadorCsv, tipoSancion } from "../src/etl/fuentes/sanciones.js";
 import { dvRuc, nombreSetNormalizado, parseLineaSet, partesRuc } from "../src/etl/fuentes/set.js";
 import { AcumuladorSfp, filaSfp } from "../src/etl/fuentes/sfp.js";
 import { entradasZip, lineasZip } from "../src/etl/fuentes/zip.js";
@@ -270,6 +270,58 @@ test("C3: una amonestación sin fecha de fin es puntual y no cubre adjudicacione
   assert.equal(alertaC3(puntual), null);
   const otra = filaC3({ sanciones: [{ ...filaC3().sanciones[0], tipo: "otra", tipo_original: "Apercibimiento", hasta: null }] });
   assert.equal(alertaC3(otra), null);
+});
+
+test("sanciones de la API: la primera revocación o rehabilitación levanta la sanción", () => {
+  const pagina = { list: [{ identifier: { id: "80011068-4", legalName: "LCM SA" }, details: { sanctions: [
+    { id: "a", type: "INHABILITACION", description: "3 meses", period: { startDate: "2016-10-18T12:00:00-04:00", endDate: "2017-04-18T12:00:00-04:00" },
+      events: [{ title: "Inhabilitación creada", date: "2016-10-18T10:00:00-04:00" }, { title: "Inhabilitación Modificada", date: "2016-10-20T10:00:00-04:00" },
+               { title: "Habilitación del proveedor", description: "Medida cautelar A.I. N° 1", date: "2016-12-01T10:00:00-04:00" },
+               { title: "Inhabilitación Revocada", date: "2016-11-11T10:00:00-04:00" }] },
+    { id: "b", type: "AMONESTACION", period: { startDate: "2020-12-23T00:00:00-04:00" } },
+  ] } }] };
+  const [inh, amon] = sancionesApi(pagina);
+  assert.equal(inh.ruc, "80011068-4");
+  assert.equal(inh.tipo, "inhabilitacion");
+  assert.equal(inh.desde, "2016-10-18");
+  assert.equal(inh.hasta, "2017-04-18");
+  assert.equal(inh.levantada, "2016-11-11");
+  assert.equal(inh.levantada_motivo, "Inhabilitación Revocada");
+  assert.equal(amon.levantada, null);
+  assert.equal(sancionesApi({ list: [pagina.list[0], pagina.list[0]] }).length, 2); // repetida en dos páginas
+  // Mismo id que la fila del CSV equivalente: recargar desde la API actualiza los mismos nodos.
+  const csv = filaSancion({ ruc: "80011068-4", tipo: "INHABILITACION", desde: "2016-10-18", hasta: "2017-04-18" });
+  assert.ok(typeof csv !== "string");
+  assert.equal(csv.id, inh.id);
+});
+
+test("C3: una sanción levantada no cubre lo que pasa desde ese día", () => {
+  const lev = filaC3({ sanciones: [{ ...filaC3().sanciones[0], levantada: "2025-03-01", levantada_motivo: "Habilitación del proveedor" }] });
+  assert.equal(alertaC3(lev), null); // adjudicada el mismo día en que se la rehabilitó
+  const antes = filaC3({ sanciones: [{ ...filaC3().sanciones[0], levantada: "2025-03-02", levantada_motivo: "Habilitación del proveedor" }] });
+  const a = alertaC3(antes)!;
+  assert.equal(a.nivel, "alta");
+  assert.ok(a.motivos.some((m) => m.includes("dejó de regir el 2025-03-02 (Habilitación del proveedor)")));
+});
+
+test("C3: la fecha del OCDS posterior a la firma no cuenta; la firma dentro de la inhabilitación sí", () => {
+  // Caso IPS 310203: firmado antes de la inhabilitación, "adjudicado" en el OCDS después.
+  const lcm = filaC3({ hechos: [{ ocid: "a", titulo: null, institucion: "IPS", fecha: "2025-01-10T12:00:00-04:00", fecha_firma: "2024-12-20T12:00:00-04:00", gano: true, monto: 10 }] });
+  assert.equal(alertaC3(lcm), null);
+  // Adjudicada antes de la inhabilitación, contrato firmado durante.
+  const firma = filaC3({ hechos: [{ ocid: "a", titulo: null, institucion: "X", fecha: "2024-12-20T12:00:00-04:00", fecha_firma: "2025-01-15T12:00:00-04:00", gano: true, monto: 10 }] });
+  const [c] = coincidenciasC3(firma);
+  assert.equal(c.momento, "firma del contrato");
+  assert.equal(c.fecha_sancionada, "2025-01-15T12:00:00-04:00");
+  assert.ok(alertaC3(firma)!.motivos[0].includes("firma del contrato"));
+});
+
+test("C3: adjudicada el mismo día en que empieza la inhabilitación → media", () => {
+  const f = filaC3({ hechos: [{ ocid: "a", titulo: null, institucion: "X", fecha: "2025-01-01T12:00:00-04:00", gano: true, monto: 10 }] });
+  const a = alertaC3(f)!;
+  assert.equal(a.nivel, "media");
+  assert.ok(a.motivos[0].includes("mismo día en que empezó"));
+  assert.equal(alertaC3(filaC3())!.nivel, "alta"); // un día dentro sigue siendo alta
 });
 
 test("D1: consultores individuales bajan un nivel; asesoría a un contratado lo advierte", () => {

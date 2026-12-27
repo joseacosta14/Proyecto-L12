@@ -91,6 +91,8 @@ export interface AdjudicacionRow {
   id_original: string;
   ocid: string;
   fecha_adjudicacion: string | null;
+  /** Primera firma de un contrato de esta adjudicación (contracts[].dateSigned con su awardID). */
+  fecha_firma_contrato: string | null;
   monto_adjudicado: number | null;
   moneda: string | null;
   estado: string | null;

@@ -219,13 +219,17 @@ Una institución chica o con una sola obra grande puede concentrar de forma leg�
 
 **Patrón:** una adjudicación (o una oferta) con fecha dentro del período de una sanción. Una inhabilitación sin fecha de fin está vigente desde su inicio. Una amonestación sin fecha de fin es un apercibimiento puntual y no cubre nada: en la DNCP, 809 de las 810 amonestaciones no tienen fin, y leerlas como vigentes para siempre marcaba cada adjudicación posterior de la empresa.
 
+**Sanciones levantadas:** la API de la DNCP trae los eventos de cada sanción. Desde la primera "Inhabilitación Revocada" o "Habilitación del proveedor" (por ejemplo, una suspensión por medida cautelar), la sanción ya no rige aunque su fin sea posterior. 112 de las sanciones del grafo se levantaron antes de su fin. Sin esto, cuatro de los cinco primeros casos C3 del ranking eran adjudicaciones posteriores a la rehabilitación.
+
+**Fechas de una adjudicación:** la del OCDS (`awards.date`) y la primera firma de contrato (`contracts.dateSigned`). La del OCDS a veces no es la de la resolución: en el IPS 310203 la resolución es del 23/12/2016, el contrato se firmó el 13/02/2017 y el OCDS dice 23/02/2017. Si la fecha del OCDS es posterior a la firma, no se usa. Cuenta si la adjudicación o la firma caen dentro de la inhabilitación: firmar un contrato estando inhabilitada también es la señal.
+
 | Nivel | Regla |
 |---|---|
-| alta | Adjudicada mientras estaba inhabilitada |
-| media | Ofertó, sin ganar, en una licitación publicada durante una inhabilitación |
+| alta | Adjudicada, o con contrato firmado, mientras estaba inhabilitada |
+| media | Ofertó, sin ganar, en una licitación publicada durante una inhabilitación; o la adjudicación o firma es del mismo día en que empezó la inhabilitación (el OCDS casi siempre pone las 12:00 y la sanción se crea a cualquier hora, así que no se sabe qué fue antes) |
 | baja | Adjudicada durante una amonestación u otra sanción que no inhabilita (es un antecedente, no un impedimento) |
 
-Ofertar estando amonestada no genera alerta. Una adjudicación durante una inhabilitación puede tener explicación (una medida judicial que suspendió la sanción): el motivo lo pide verificar.
+Ofertar estando amonestada no genera alerta. Una adjudicación durante una inhabilitación puede tener explicación (una medida judicial que suspendió la sanción y que no figure en la API): el motivo pide verificarlo, y confirmar la fecha en la resolución de adjudicación.
 
 ## C4 · Fuera de rubro
 

@@ -70,9 +70,11 @@ La carga lista las descartadas (mismo código y nombre distinto) para revisarlas
 
 ## DNCP: proveedores sancionados
 
-La DNCP publica las sanciones en el buscador de proveedores sancionados de `contrataciones.gov.py`, que no responde desde la máquina de desarrollo (tampoco la API v3). No hay copia en el OCP Data Registry y el OCDS no trae sanciones. `datos.gov.py` estaba en mantenimiento al buscar una alternativa (2026-12-27).
+La DNCP publica las sanciones en el buscador de proveedores sancionados de `contrataciones.gov.py` y en su API v3. No hay copia en el OCP Data Registry y el OCDS no trae sanciones.
 
-Mientras tanto, `npm run ingest:sanciones -- archivo.csv` carga un CSV exportado a mano desde otra red. Las columnas se reconocen por nombre, en cualquier orden y con coma o punto y coma (detalle y nombres alternativos en `src/etl/fuentes/sanciones.ts`):
+Desde el 2026-12-27 la API v3 responde: `npm run ingest:sanciones -- data/raw/dncp/sanciones/*.json` carga las páginas de `search/suppliers` filtradas por tipo de sanción. Cada sanción trae sus eventos; la primera "Inhabilitación Revocada" o "Habilitación del proveedor" se guarda como `levantada` (con su descripción en `levantada_motivo`). "Inhabilitación Modificada" no se usa: el período publicado ya es el modificado. Recargar desde la API actualiza los mismos nodos que el CSV.
+
+También se puede cargar un CSV con `npm run ingest:sanciones -- archivo.csv`. Las columnas se reconocen por nombre, en cualquier orden y con coma o punto y coma (detalle y nombres alternativos en `src/etl/fuentes/sanciones.ts`):
 
 | Columna | Obligatoria | Ejemplo |
 |---|---|---|
@@ -80,11 +82,12 @@ Mientras tanto, `npm run ingest:sanciones -- archivo.csv` carga un CSV exportado
 | `tipo` | sí | `Inhabilitación`, `Amonestación` |
 | `desde` | sí | `2025-03-01` o `01/03/2025` |
 | `hasta` | no | vacío = por tiempo indeterminado |
+| `levantada` | no | día en que se revocó o se rehabilitó al proveedor |
 | `resolucion`, `razon_social`, `motivo`, `url` | no | |
 
-En el grafo: `(:Empresa)-[:SANCIONADA]->(:Sancion {tipo, tipo_original, desde, hasta, resolucion, motivo, fuente})`. Las filas con fechas inválidas se informan y no se cargan.
+En el grafo: `(:Empresa)-[:SANCIONADA]->(:Sancion {tipo, tipo_original, desde, hasta, levantada, levantada_motivo, resolucion, motivo, fuente})`. Las filas con fechas inválidas se informan y no se cargan.
 
-**Pendiente:** el formato real del buscador de la DNCP no se pudo ver. Cuando se tenga acceso, comprobar que sus columnas coinciden con los nombres aceptados (o agregarlos a `ALIAS`) y, si el buscador tiene API, bajar las sanciones directamente.
+**Pendiente:** la API no trae el número de resolución de la sanción (`resolucion` queda vacío): hay que buscarlo en el portal de la DNCP para cada caso.
 
 ## Contraloría: declaraciones juradas de intereses (DJCI)
 

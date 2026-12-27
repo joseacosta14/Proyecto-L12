@@ -127,6 +127,16 @@ test("adjudicación con su proveedor y monto", () => {
   const id = "ocds-03ad3f-999999-1/aw-1";
   assert.deepEqual(b.adjudicaciones.map((a) => [a.id_adjudicacion, a.id_original]), [[id, "aw-1"]]);
   assert.deepEqual(b.adjudicados, [{ id_adjudicacion: id, ruc: "80000001-1", monto: 71000000 }]);
+  assert.equal(b.adjudicaciones[0].fecha_firma_contrato, null); // el contrato no trae dateSigned
+});
+
+test("adjudicación con la primera firma de sus contratos", () => {
+  const r = { ...release, contracts: [
+    { awardID: "aw-1", dateSigned: "2026-08-10T12:00:00-04:00" },
+    { awardID: "aw-1", dateSigned: "2026-08-01T12:00:00-04:00" },
+    { awardID: "otro", dateSigned: "2026-07-01T12:00:00-04:00" },
+  ] };
+  assert.equal(mapRelease(r).adjudicaciones[0].fecha_firma_contrato, "2026-08-01T12:00:00-04:00");
 });
 
 test("quien gana pero no figura en tenderers igual cuenta como oferente", () => {

@@ -10,8 +10,10 @@
  * no produce alertas.
  *
  * Niveles:
- * - alta: adjudicación con fecha dentro de una inhabilitación.
- * - media: ofertó (sin ganar) en una licitación publicada durante una inhabilitación.
+ * - alta: adjudicación o firma del contrato con fecha dentro de una inhabilitación.
+ * - media: ofertó (sin ganar) en una licitación publicada durante una inhabilitación, o
+ *   la adjudicación o firma es del mismo día en que empezó la inhabilitación (el OCDS casi
+ *   siempre pone las 12:00 y no se sabe qué pasó primero ese día).
  * - baja: adjudicación durante una amonestación u otra sanción que no inhabilita
  *   (es un antecedente, no un impedimento).
  * La alerta toma el nivel más alto.
@@ -19,6 +21,14 @@
  * Una amonestación sin fecha de fin es un apercibimiento puntual, no un período:
  * no cubre las adjudicaciones posteriores. (En la DNCP, 809 de 810 no tienen fin.)
  * Una inhabilitación sin fecha de fin sí sigue vigente desde su inicio.
+ *
+ * Una sanción deja de regir el día en que se revocó o se rehabilitó al proveedor
+ * (`levantada`, de los eventos de la API de la DNCP), aunque su fin sea posterior.
+ *
+ * Fechas de una adjudicación: la del OCDS (`awards.date`) y la firma del contrato.
+ * La del OCDS a veces es la de carga y no la de la resolución: si es posterior a la
+ * firma, no se usa (la resolución tiene que ser anterior a la firma). Cuenta si
+ * cualquiera de las dos que quedan cae dentro de la inhabilitación.
  */
 import type { Session } from "neo4j-driver";
 import { PESO_NIVEL, nivelPorLicitacion, type Alerta, type Detector, type Nivel } from "./tipos.js";
@@ -35,14 +45,19 @@ export interface SancionC3 {
   resolucion: string | null;
   motivo: string | null;
   fuente: string | null;
+  /** Día desde el que no rige (revocada o proveedor rehabilitado), si se levantó. */
+  levantada?: string | null;
+  levantada_motivo?: string | null;
 }
 
 export interface HechoC3 {
   ocid: string;
   titulo: string | null;
   institucion: string | null;
-  /** Fecha de la adjudicación, o de publicación de la licitación si solo ofertó. */
+  /** Fecha de la adjudicación en el OCDS, o de publicación de la licitación si solo ofertó. */
   fecha: string;
+  /** Primera firma de contrato de la adjudicación, si la hay. */
+  fecha_firma?: string | null;
   gano: boolean;
   monto: number | null;
 }
@@ -56,16 +71,35 @@ export interface FilaC3 {
   fuente: string | null;
 }
 
+export type MomentoC3 = "adjudicación" | "firma del contrato" | "oferta";
+
 export interface CoincidenciaC3 extends HechoC3 {
   nivel: Nivel;
   sancion: SancionC3;
+  /** Qué fecha cayó dentro de la sanción. */
+  momento: MomentoC3;
+  fecha_sancionada: string;
 }
 
 const dia = (s: string) => s.slice(0, 10);
 export const vigente = (s: SancionC3, fecha: string) => {
   if (s.hasta === null && s.tipo !== "inhabilitacion") return false; // puntual: no tiene período
-  return dia(fecha) >= s.desde && (s.hasta === null || dia(fecha) <= s.hasta);
+  const d = dia(fecha);
+  return d >= s.desde && (s.hasta === null || d <= s.hasta) && (!s.levantada || d < s.levantada);
 };
+
+/** El hecho es del mismo día en que empezó la sanción: no se sabe cuál fue antes. */
+export const diaDeInicio = (s: SancionC3, fecha: string) => dia(fecha) === s.desde;
+
+/** Fechas que se cruzan con las sanciones: ver el comentario del módulo. */
+export function fechasHecho(h: HechoC3): { momento: MomentoC3; fecha: string }[] {
+  if (!h.gano) return [{ momento: "oferta", fecha: h.fecha }];
+  const out: { momento: MomentoC3; fecha: string }[] = [];
+  const firma = h.fecha_firma ?? null;
+  if (h.fecha && (!firma || dia(h.fecha) <= dia(firma))) out.push({ momento: "adjudicación", fecha: h.fecha });
+  if (firma) out.push({ momento: "firma del contrato", fecha: firma });
+  return out;
+}
 
 /** Cruza cada adjudicación u oferta con las sanciones vigentes ese día. Función pura. */
 export function coincidenciasC3(f: FilaC3): CoincidenciaC3[] {
@@ -73,19 +107,25 @@ export function coincidenciasC3(f: FilaC3): CoincidenciaC3[] {
   for (const h of f.hechos) {
     let mejor: CoincidenciaC3 | null = null;
     for (const s of f.sanciones) {
-      if (!vigente(s, h.fecha)) continue;
       // Ofertar estando amonestado no es señal: la amonestación no impide participar.
       if (s.tipo !== "inhabilitacion" && !h.gano) continue;
-      const nivel: Nivel = s.tipo !== "inhabilitacion" ? "baja" : h.gano ? "alta" : "media";
-      if (!mejor || PESO_NIVEL[nivel] > PESO_NIVEL[mejor.nivel]) mejor = { ...h, nivel, sancion: s };
+      const m = fechasHecho(h).find((x) => vigente(s, x.fecha));
+      if (!m) continue;
+      const nivel: Nivel = s.tipo !== "inhabilitacion" ? "baja" : h.gano && !diaDeInicio(s, m.fecha) ? "alta" : "media";
+      if (!mejor || PESO_NIVEL[nivel] > PESO_NIVEL[mejor.nivel]) {
+        mejor = { ...h, nivel, sancion: s, momento: m.momento, fecha_sancionada: m.fecha };
+      }
     }
     if (mejor) out.push(mejor);
   }
-  return out.sort((a, b) => a.fecha.localeCompare(b.fecha));
+  return out.sort((a, b) => a.fecha_sancionada.localeCompare(b.fecha_sancionada));
 }
 
-const describir = (s: SancionC3) =>
-  `${s.tipo_original ?? s.tipo} desde el ${s.desde}${s.hasta ? ` hasta el ${s.hasta}` : " por tiempo indeterminado"}${s.resolucion ? ` (resolución ${s.resolucion})` : ""}`;
+const describir = (s: SancionC3) => {
+  const lev = s.levantada && (!s.hasta || s.levantada <= s.hasta)
+    ? `; dejó de regir el ${s.levantada}${s.levantada_motivo ? ` (${s.levantada_motivo})` : ""}` : "";
+  return `${s.tipo_original ?? s.tipo} desde el ${s.desde}${s.hasta ? ` hasta el ${s.hasta}` : " por tiempo indeterminado"}${s.resolucion ? ` (resolución ${s.resolucion})` : ""}${lev}`;
+};
 
 export function alertaC3(f: FilaC3): Alerta | null {
   const cs = coincidenciasC3(f);
@@ -93,16 +133,25 @@ export function alertaC3(f: FilaC3): Alerta | null {
   const nivel: Nivel = cs.some((c) => c.nivel === "alta") ? "alta" : cs.some((c) => c.nivel === "media") ? "media" : "baja";
   const nombre = f.razon_social ?? f.ruc;
   const motivos: string[] = [];
-  const ganadas = cs.filter((c) => c.gano && c.sancion.tipo === "inhabilitacion");
+  const inhab = (c: CoincidenciaC3) => c.gano && c.sancion.tipo === "inhabilitacion";
+  const ganadas = cs.filter((c) => inhab(c) && !diaDeInicio(c.sancion, c.fecha_sancionada));
+  const mismoDia = cs.filter((c) => inhab(c) && diaDeInicio(c.sancion, c.fecha_sancionada));
   const ofertas = cs.filter((c) => !c.gano);
   const otras = cs.filter((c) => c.gano && c.sancion.tipo !== "inhabilitacion");
   if (ganadas.length) {
-    motivos.push(`${nombre} recibió ${ganadas.length} adjudicación(es) por ${fmtGs(ganadas.reduce((s, c) => s + (c.monto ?? 0), 0))} mientras estaba inhabilitada por la DNCP.`);
+    const firmas = ganadas.filter((c) => c.momento === "firma del contrato").length;
+    motivos.push(`${nombre} recibió ${ganadas.length} adjudicación(es) por ${fmtGs(ganadas.reduce((s, c) => s + (c.monto ?? 0), 0))} mientras estaba inhabilitada por la DNCP${firmas ? ` (en ${firmas}, lo que cae dentro es la firma del contrato)` : ""}.`);
+  }
+  if (mismoDia.length) {
+    motivos.push(`${mismoDia.length} adjudicación(es) o firma(s) por ${fmtGs(mismoDia.reduce((s, c) => s + (c.monto ?? 0), 0))} son del mismo día en que empezó la inhabilitación: con las fechas del OCDS no se sabe cuál fue antes.`);
   }
   if (ofertas.length) motivos.push(`Ofertó en ${ofertas.length} licitación(es) publicadas durante una inhabilitación, sin ganarlas.`);
   if (otras.length) motivos.push(`Recibió ${otras.length} adjudicación(es) durante una sanción que no inhabilita (amonestación u otra): es un antecedente, no un impedimento.`);
   for (const s of [...new Set(cs.map((c) => c.sancion))]) motivos.push(`Sanción: ${describir(s)}.`);
-  if (nivel === "alta") motivos.push("Verificar si la sanción estaba suspendida (por ejemplo, por una medida judicial) en la fecha de la adjudicación.");
+  if (nivel === "alta") {
+    motivos.push("La fecha de adjudicación del OCDS puede no ser la de la resolución: confirmarla en la resolución de adjudicación y en el contrato.");
+    motivos.push("Verificar si la sanción estaba suspendida (por ejemplo, por una medida judicial) en esa fecha.");
+  }
 
   const { elementId, fuente, hechos, ...resto } = f;
   return {
@@ -126,14 +175,17 @@ WITH DISTINCT e
 CALL (e) {
   MATCH (e)-[:SANCIONADA]->(s:Sancion)
   RETURN collect({tipo: s.tipo, tipo_original: s.tipo_original, desde: toString(s.desde), hasta: toString(s.hasta),
-                  resolucion: s.resolucion, motivo: s.motivo, fuente: s.fuente}) AS sanciones
+                  resolucion: s.resolucion, motivo: s.motivo, fuente: s.fuente,
+                  levantada: toString(s.levantada), levantada_motivo: s.levantada_motivo}) AS sanciones
 }
 CALL (e) {
   MATCH (e)-[r:ADJUDICADA_EN]->(a:Adjudicacion)<-[:TIENE_ADJUDICACION]-(l:Licitacion)
-  WHERE a.fecha_adjudicacion IS NOT NULL AND NOT coalesce(a.estado, '') IN $canceladas
+  WHERE (a.fecha_adjudicacion IS NOT NULL OR a.fecha_firma_contrato IS NOT NULL)
+    AND NOT coalesce(a.estado, '') IN $canceladas
   OPTIONAL MATCH (i:Institucion)-[:CONVOCA]->(l)
-  WITH l, i, min(a.fecha_adjudicacion) AS fecha, sum(r.monto) AS monto
-  RETURN collect({ocid: l.ocid, titulo: l.titulo, institucion: i.nombre, fecha: toString(fecha), gano: true, monto: monto}) AS ganadas
+  WITH l, i, min(a.fecha_adjudicacion) AS fecha, min(a.fecha_firma_contrato) AS firma, sum(r.monto) AS monto
+  RETURN collect({ocid: l.ocid, titulo: l.titulo, institucion: i.nombre, fecha: toString(coalesce(fecha, firma)),
+                  fecha_firma: toString(firma), gano: true, monto: monto}) AS ganadas
 }
 CALL (e) {
   MATCH (e)-[:OFERTO_EN]->(l:Licitacion)

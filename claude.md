@@ -17,7 +17,7 @@ El sistema consume datos abiertos de la **DNCP (Dirección Nacional de Contratac
 ### Nodos y Propiedades Clave
 - `(:Institucion {id_dncp, nombre, nivel_entidad, ruc})`
 - `(:Licitacion {ocid, id_llamado, titulo, estado, monto_estimado, moneda, fecha_publicacion, modalidad})`
-- `(:Adjudicacion {id_adjudicacion, fecha_adjudicacion, monto_adjudicado, moneda, estado})`
+- `(:Adjudicacion {id_adjudicacion, fecha_adjudicacion, fecha_firma_contrato, monto_adjudicado, moneda, estado})`
 - `(:Empresa {ruc, razon_social, pais, telefono, email, direccion_normalizada, fecha_constitucion})`
 - `(:Persona {documento, nombre_normalizado, tipo_relacion})` *(representantes legales, socios, directivos o funcionarios)*
 - `(:Direccion {hash_direccion, texto_original, ciudad, departamento})`

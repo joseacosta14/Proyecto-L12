@@ -105,6 +105,7 @@ const Q: Record<keyof GraphBatch, string> = {
     MERGE (a:Adjudicacion {id_adjudicacion: row.id_adjudicacion})
     SET a.id_original = row.id_original,
         a.fecha_adjudicacion = CASE WHEN row.fecha_adjudicacion IS NULL THEN null ELSE datetime(row.fecha_adjudicacion) END,
+        a.fecha_firma_contrato = CASE WHEN row.fecha_firma_contrato IS NULL THEN null ELSE datetime(row.fecha_firma_contrato) END,
         a.monto_adjudicado = row.monto_adjudicado,
         a.moneda = row.moneda,
         a.estado = row.estado,
