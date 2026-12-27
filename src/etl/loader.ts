@@ -117,12 +117,33 @@ const Q: Record<keyof GraphBatch, string> = {
     MATCH (a:Adjudicacion {id_adjudicacion: row.id_adjudicacion})
     MERGE (e)-[r:ADJUDICADA_EN]->(a)
     SET r.monto = row.monto, r.fuente = $meta.fuente`,
+
+  // Los ítems de cada adjudicación del lote se reemplazan enteros: así la carga es idempotente
+  // aunque el OCDS cambie los ítems entre versiones.
+  items: `
+    CALL {
+      UNWIND $rows AS row
+      WITH DISTINCT row.id_adjudicacion AS id
+      MATCH (:Adjudicacion {id_adjudicacion: id})-[r:INCLUYE_ITEM]->()
+      DELETE r
+    }
+    UNWIND $rows AS row
+    MATCH (a:Adjudicacion {id_adjudicacion: row.id_adjudicacion})
+    MERGE (c:ItemCatalogo {codigo: row.codigo})
+    SET c.descripcion = coalesce(row.descripcion_catalogo, c.descripcion),
+        c.unspsc = coalesce(row.unspsc, c.unspsc),
+        c.unspsc_descripcion = coalesce(row.unspsc_descripcion, c.unspsc_descripcion),
+        c.segmento = left(row.codigo, 2), c.familia = left(row.codigo, 4),
+        c.fuente = $meta.fuente
+    CREATE (a)-[:INCLUYE_ITEM {unidad: row.unidad, cantidad: row.cantidad, monto: row.monto,
+                               precio_unitario: row.precio_unitario, moneda: row.moneda, n_items: row.n_items,
+                               fuente: $meta.fuente}]->(c)`,
 };
 
 /** Orden de carga: primero los nodos que otros MATCH necesitan encontrar. */
 const ORDEN: (keyof GraphBatch)[] = [
   "instituciones", "empresas", "titulares", "direcciones", "contactos",
-  "licitaciones", "ofertas", "adjudicaciones", "adjudicados",
+  "licitaciones", "ofertas", "adjudicaciones", "adjudicados", "items",
 ];
 
 export interface LoadMeta {

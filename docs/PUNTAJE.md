@@ -8,14 +8,14 @@ Código: `src/riesgo/`. El puntaje ordena qué licitaciones revisar primero. **N
 riesgo(licitación) = Σ  puntos(detector) × factor(nivel) × alcance(señal)
 ```
 
-- **Qué alertas cuentan.** Cada alerta se vincula con `(:Alerta)-[:AFECTA {nivel}]->(:Licitacion)` a todas las licitaciones a las que se refiere: la licitación misma (A1, B1, B4, B5, B7), las que ganó sin competencia (A2), las del grupo (A3, A6, B3), las que ganó el beneficiario (A4), las de los primeros meses del proveedor (C1), las del proveedor en la institución (C2), las que coinciden con la sanción, la nómina o la declaración (C3, D1, D2, D5) y las posteriores al cargo (D4).
+- **Qué alertas cuentan.** Cada alerta se vincula con `(:Alerta)-[:AFECTA {nivel}]->(:Licitacion)` a todas las licitaciones a las que se refiere: la licitación misma (A1, B1, B4, B5, B7, B8), las que ganó sin competencia (A2), las del grupo (A3, A6, B3), las que ganó el beneficiario (A4), las de los primeros meses del proveedor (C1), las que ganó fuera de su rubro (C4), las del proveedor en la institución (C2), las que coinciden con la sanción, la nómina o la declaración (C3, D1, D2, D5) y las posteriores al cargo (D4).
 - **Factor del nivel:** alta 1, media 0,6, baja 0,3. En D1, C3, D2 y D5 el nivel puede cambiar entre licitaciones de una misma alerta (por ejemplo, D1 es alta si la persona estaba en la nómina de esa entidad ese mes y baja si era funcionaria de otra): cuenta el de cada licitación, nunca más que el de la alerta.
 - **Un aporte por detector.** Si varias alertas del mismo detector afectan a una licitación (dos funcionarios en D1), suma la de mayor aporte; las otras quedan en el desglose como "ya contada".
 - **Grupos.** Los detectores que miden lo mismo con los mismos datos suman una sola vez, el de mayor aporte:
   - `coofertas`: A3, A4 y A6 (los tres salen del grafo de co-ofertas; A3 y A6 coinciden en 89 % de sus licitaciones).
   - `dominio`: A2 y C2 (un proveedor que domina una institución; coinciden en 47 %).
   - `declaraciones`: D2, D4 y D5 (la misma declaración jurada).
-- **Alcance.** Las señales sobre un conjunto (A2, A3, A4, A6, C1, C2) se reparten: hasta 5 licitaciones cuentan enteras y, más allá, por √(5 / n). Una empresa que gana 20 licitaciones sin competencia aporta la mitad a cada una. D1, C3 y las declaraciones no se reparten: cada adjudicación a un funcionario o a un sancionado es una señal propia.
+- **Alcance.** Las señales sobre un conjunto (A2, A3, A4, A6, C1, C2, C4) se reparten: hasta 5 licitaciones cuentan enteras y, más allá, por √(5 / n). Una empresa que gana 20 licitaciones sin competencia aporta la mitad a cada una. D1, C3 y las declaraciones no se reparten: cada adjudicación a un funcionario o a un sancionado es una señal propia.
 - **Contexto.** A5 (contacto compartido por muchas empresas), B2 (abuso de excepciones) y B6 (pico de fin de año) describen a una institución o a un contacto, no a licitaciones: no suman. El reporte los muestra como contexto.
 
 El puntaje se calcula al final de `npm run detect` (o con `npm run riesgo`) y queda en cada licitación: `riesgo_puntaje`, `riesgo_familias`, `riesgo_detectores`, `riesgo_desglose` (JSON con cada alerta y su cuenta) y `riesgo_calculado`.
@@ -34,9 +34,11 @@ El puntaje se calcula al final de `npm run detect` (o con `npm run riesgo`) y qu
 | B3 Fraccionamiento | 15 | | | Llamados partidos justo bajo el tope de una modalidad |
 | D4 Cambio de poder | 15 | declaraciones | | Temporal: puede haber explicaciones de demanda |
 | A6 Comunidad cerrada | 12 | coofertas | sí | Puede ser un mercado de pocos proveedores |
+| B8 Precio unitario sobre la mediana | 15 | | | Compara contra lo que pagaron otras instituciones por el mismo código, solo en bienes de precio homogéneo. Suma aparte de B4: coinciden en 7 licitaciones (Fase 11) |
 | B4 Sobre lo estimado | 12 | | | Muchas son estimados mal cargados |
 | A2 Oferente único recurrente | 10 | dominio | sí | En municipios chicos, a menudo no hay más oferentes |
 | C1 Proveedor nuevo | 10 | | sí | Sin fecha de constitución no hay nivel alto |
+| C4 Fuera de rubro | 8 | | sí | Rubro sin relación con su historial; puede ser una ampliación legítima del giro (Fase 11) |
 | B1 Plazo corto | 8 | | | |
 | B5 Ampliaciones | 8 | | | |
 | C2 Concentración del gasto | 6 | dominio | sí | |
@@ -92,6 +94,14 @@ El archivo está vacío: no se cargaron casos todavía.
 - D4 y D5 dieron 0 alertas en esta corrida: la descarga de la DJCI estaba a medias (16.000 de 34.600 declaraciones) y la carga solo tenía 8. Hay que volver a correr `ingest:djci` y `detect -- --solo D2,D4,D5` cuando termine.
 
 Lo que queda abierto, que solo los casos pueden decidir: si A1 debe pesar 25 o menos, y si el peso de una señal repetida debe bajar cuando el mismo par aparece en muchas licitaciones.
+
+### Corrida de la Fase 11 (2026-12-27)
+
+Entraron B8 (15 puntos) y C4 (8 puntos). 8.627 licitaciones tienen puntaje (antes 8.294); el máximo pasó de 37 a 40. B8 suma en 512 licitaciones y aporta el 3,3 % de los puntos de las 100 primeras; C4, el 0,2 %. A1 sigue aportando el 66 %.
+
+B8 sale junto a B7 en 126 licitaciones (lift 2,5): las compras grandes de insumos médicos tienen muchos ítems, más protestas y más ítems caros. Con B4 coincide solo en 7 (lift 1,1): miden cosas distintas, por eso no se agruparon.
+
+**Ranking agrupado por caso.** Cada licitación guarda `riesgo_caso`, el caso de la señal que más suma (el mismo par de empresas en A1, la misma persona en D1…). `GET /api/riesgo?agrupar=1` y la casilla «Una por caso» del visor (marcada por omisión) muestran solo la licitación de mayor puntaje de cada caso, con cuántas más lo comparten. Entre las 100 primeras había 34 casos distintos; agrupado, son 100, y en total hay 3.967 casos. Los pesos no cambian: la agrupación es para revisar, no para puntuar. Si un caso repetido debe pesar menos sigue siendo una pregunta para la calibración.
 
 ## Reporte por licitación
 

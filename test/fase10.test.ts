@@ -195,7 +195,7 @@ test("L7: cerramiento del grupo y niveles", () => {
 });
 
 test("AML: evaluación contra lo plantado", () => {
-  const p = (puntaje: number) => ({ puntaje, familias: [], detectores: puntaje ? ["L1"] : [], desglose: [] });
+  const p = (puntaje: number) => ({ puntaje, familias: [], detectores: puntaje ? ["L1"] : [], desglose: [], caso_principal: null });
   const ev = evaluarEsperado(
     [{ tipologia: "t", detectores: ["L1", "L2"], clientes: ["A", "B"], descripcion: "" }],
     new Map([["A", p(30)], ["B", p(10)], ["X", p(20)]]),

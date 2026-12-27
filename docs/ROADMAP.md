@@ -15,7 +15,7 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 
 | # | Fuente | Qué aporta | Uso principal | Estado |
 |---|---|---|---|---|
-| 1 | **DNCP – OCDS** (vía OCP Data Registry) | Llamados, ofertas, adjudicaciones, contratos, enmiendas, partes | Núcleo del grafo | ✅ 2024–2026 |
+| 1 | **DNCP – OCDS** (vía OCP Data Registry) | Llamados, ofertas, adjudicaciones con sus ítems (catálogo y precio unitario), contratos, enmiendas, partes | Núcleo del grafo | ✅ 2024–2026 |
 | 2 | **DNCP – Proveedores (SIPE)** | Registro de proveedores, posiblemente representantes y socios | `:Persona`-`:Empresa` | ❓ |
 | 3 | **DNCP – Sanciones** | Proveedores inhabilitados o amonestados | Adjudicación a sancionados | ⏳ carga desde CSV lista; el sitio de la DNCP no responde ([FUENTES.md](FUENTES.md)) |
 | 4 | **DNCP – Protestas y reclamos** | Impugnaciones de llamados | Señal de proceso disputado | ✅ vienen en el OCDS (`complaints`, detector B7) |
@@ -33,6 +33,7 @@ El dominio AML (Fase 10) no tiene fuente pública: se carga desde la exportació
 
 ## Modelo de grafo ampliado (además de claude.md)
 
+- `(:Adjudicacion)-[:INCLUYE_ITEM {unidad, cantidad, precio_unitario, monto}]->(:ItemCatalogo {codigo, segmento})` (ítems adjudicados, Fase 11)
 - `(:Contrato)` con `(:Licitacion)-[:GENERA_CONTRATO]->(:Contrato)` y `(:Contrato)-[:TIENE_ENMIENDA]->(:Enmienda {fecha, monto_nuevo})`
 - `(:Persona)-[:TRABAJA_EN {meses, desde, hasta, cargos, estados}]->(:EntidadPublica)` (SFP) y `(:Institucion)-[:PERTENECE_A]->(:EntidadPublica)` por código PGN y nombre (ver [FUENTES.md](FUENTES.md))
 - `(:Persona)-[:CARGO_ELECTIVO {cargo, partido, periodo}]->(:Organo)` (TSJE)
@@ -60,10 +61,11 @@ El dominio AML (Fase 10) no tiene fuente pública: se carga desde la exportació
 | B1 | Plazo de ofertas corto | Período de presentación muy por debajo de la mediana de su modalidad |
 | B2 | Abuso de excepciones | Proporción alta de contratación directa o por vía de excepción en una institución |
 | B3 | Fraccionamiento | Varios llamados del mismo objeto, institución y período, cada uno justo bajo el umbral de una modalidad |
-| B4 | Sobreprecio | Monto adjudicado muy por encima del estimado o de la mediana del mismo ítem |
+| B4 | Sobre lo estimado | Monto adjudicado muy por encima del estimado |
 | B5 | Enmiendas infladas | Aumentos de monto o plazo después de la adjudicación |
 | B6 | Pico de fin de año | Concentración inusual de adjudicaciones en el último trimestre (en Paraguay el pico es octubre–noviembre) |
 | B7 | Proceso impugnado | Protestas o reclamos registrados |
+| B8 | Sobreprecio por ítem | Precio unitario muy por encima de la mediana del mismo ítem del catálogo en otras instituciones |
 
 ### C. Proveedor
 | ID | Indicador | Lógica |
@@ -71,7 +73,7 @@ El dominio AML (Fase 10) no tiene fuente pública: se carga desde la exportació
 | C1 | Empresa recién creada | Constituida poco antes de ganar un contrato grande |
 | C2 | Concentración | Un proveedor capta una parte desproporcionada del gasto de una institución |
 | C3 | Proveedor sancionado | Adjudicado estando inhabilitado |
-| C4 | Fuera de rubro | Gana en rubros sin relación con su historial |
+| C4 | Fuera de rubro | Gana en rubros sin relación con su historial (afinidad entre rubros medida con los datos) |
 
 ### D. Influencia política y conflicto de interés
 | ID | Indicador | Lógica |
@@ -96,9 +98,10 @@ L1 estructuración de efectivo, L2 ciclo de fondos, L3 cuenta de paso, L4 perfil
 | 2 | ETL OCDS: parser, normalización, carga idempotente, descarga masiva histórica | ✅ 2024–2026 cargados; falta el histórico 2011–2023 |
 | 3 | Detectores A1, A2, A5 (los de claude.md) | ✅ ver [DETECTORES.md](DETECTORES.md) |
 | 4 | API REST y visor Cytoscape.js | ✅ `npm run api` (ver README) |
-| 5 | Detectores B (proceso y precio), C1 y C2 | ✅ ver [DETECTORES.md](DETECTORES.md); B4 por ítem pendiente; C3 pasa a la Fase 6 |
+| 5 | Detectores B (proceso y precio), C1 y C2 | ✅ ver [DETECTORES.md](DETECTORES.md); el sobreprecio por ítem pasa a la Fase 11 (B8); C3 pasa a la Fase 6 |
 | 6 | Fuentes SET, SFP y sanciones; detectores D1 y C3 | ✅ ver [FUENTES.md](FUENTES.md); faltan las sanciones reales (sitio de la DNCP inaccesible) |
 | 7 | Fuentes TSJE y Contraloría; detectores D2 a D5 | ✅ Contraloría (DJCI) y detectores D2, D4 y D5, ver [DETECTORES.md](DETECTORES.md); TSJE bloqueado, D3 pendiente |
-| 8 | GDS: comunidades, centralidad, rotación (A3, A4, A6) | ✅ A3, A4 y A6 con Louvain sobre co-ofertas, ver [DETECTORES.md](DETECTORES.md); centralidad pendiente |
+| 8 | GDS: comunidades, centralidad, rotación (A3, A4, A6) | ✅ A3, A4 y A6 con Louvain sobre co-ofertas, ver [DETECTORES.md](DETECTORES.md); centralidad en la Fase 11 |
 | 9 | Puntaje de riesgo explicable, calibración y reportes por licitación | ✅ puntaje, ranking, reporte y herramientas de calibración, ver [PUNTAJE.md](PUNTAJE.md); faltan casos conocidos para calibrar los pesos |
-| 10 | Generalización del core para otros dominios (AML) | ✅ núcleo agnóstico en `src/core/` con la DNCP como primer dominio, ver [ARQUITECTURA.md](ARQUITECTURA.md); dominio AML con detectores L1 a L7 probado con datos sintéticos, ver [AML.md](AML.md); falta el visor para AML y datos reales |
+| 10 | Generalización del core para otros dominios (AML) | ✅ núcleo agnóstico en `src/core/` con la DNCP como primer dominio, ver [ARQUITECTURA.md](ARQUITECTURA.md); dominio AML con detectores L1 a L7 probado con datos sintéticos, ver [AML.md](AML.md); visor para AML listo; faltan datos reales |
+| 11 | Pendientes de la DNCP: ítems adjudicados, B8, C4, centralidad y ranking por caso | ✅ ítems con precio unitario y catálogo en el grafo; B8 (precio unitario sobre la mediana) y C4 (fuera de rubro); PageRank e intermediación de GDS como evidencia en A5 y A6; ranking agrupado por caso. Ver [DETECTORES.md](DETECTORES.md) y [PUNTAJE.md](PUNTAJE.md) |

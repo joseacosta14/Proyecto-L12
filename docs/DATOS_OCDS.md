@@ -28,7 +28,7 @@ Fuente: [OCP Data Registry, publicación 63](https://data.open-contracting.org/e
 | `contactPoint.telephone` | 75 % | `:Contacto` teléfono |
 | `contactPoint.name` | 96 % | Persona de contacto; en el 20 % de los casos es la misma razón social |
 | `details.legalEntityTypeDetail` | 100 % | S.A., S.R.L., Persona Física, Consorcio… |
-| `details.categories` | 91 % | Rubros del proveedor (detector C4) |
+| `details.categories` | 91 % | Rubros que declara el proveedor (C4 usa los de los ítems que ganó) |
 
 ## Limitaciones para el modelo de `:Persona`
 
@@ -81,3 +81,11 @@ La carga de 2026 tarda unos 15 s y es idempotente: dos corridas seguidas dan con
 ## Carga 2024–2026
 
 `2025.jsonl.gz` (182 MB, 10.876 registros) y `2024.jsonl.gz` (186 MB, 12.470 registros) tardan unos 25 s cada uno. Los tres años juntos suman 28.728 licitaciones, 7.461 empresas, 449 instituciones, 67.886 adjudicaciones y 72.385 relaciones `OFERTO_EN`. Hay más licitaciones que registros porque cada archivo trae procesos actualizados ese año, aunque se publicaran antes.
+
+## Decisiones del ETL (Fase 11)
+
+- **Ítems adjudicados:** cada `awards[].items` con código `catalogoNivel5DNCP`, cantidad y precio unitario (`unit.value.amount`) se carga como `(:Adjudicacion)-[:INCLUYE_ITEM {unidad, cantidad, precio_unitario, monto, moneda, n_items}]->(:ItemCatalogo {codigo, descripcion, unspsc, segmento, familia})`. En 2024–2026 hay 1.727.201 ítems en 15.625 códigos; el 99 % tiene código del catálogo y precio, y el 99 % está en guaraníes. Las unidades más comunes son «Unidad» (76 %), «Metros cuadrados» y «Metro lineal».
+- **Se suman solo los ítems iguales:** mismo código, unidad, moneda y precio (el mismo ítem en varios lotes o lugares de entrega). Con otro precio quedan aparte: en los servicios y las obras un código abarca tareas muy distintas («mantenimiento de vehículos» va del cambio de aceite a la caja de cambios). Quedan 1.102.012 relaciones.
+- **Idempotencia:** cada carga borra los ítems de las adjudicaciones del lote y los vuelve a crear.
+- **Segmento:** los dos primeros dígitos del código, que extiende el UNSPSC (`56101502-9996` es UNSPSC `56101502`, sofás). El segmento 57 (inmuebles) es propio de la DNCP.
+- **Bases cargadas antes de la Fase 11:** `npm run ingest -- <archivo> --solo items` carga solo los ítems (hace falta que las adjudicaciones ya estén).

@@ -6,6 +6,7 @@
  *   riesgo_familias     familias de detectores que suman
  *   riesgo_detectores   detectores que suman, de mayor a menor aporte
  *   riesgo_desglose     JSON con cada señal y su cuenta (ver puntaje.ts)
+ *   riesgo_caso         caso de la señal que más suma (para agrupar repeticiones)
  *   riesgo_calculado    fecha del cálculo
  *
  * Solo las unidades con alguna señal tienen estas propiedades; cada cálculo
@@ -39,19 +40,20 @@ export async function guardarPuntajes(driver: Driver, d: Pick<Dominio, "unidad">
   const U = ident(d.unidad.etiqueta), K = ident(d.unidad.clave);
   const filas = [...puntajes].map(([clave, p]) => ({
     clave, puntaje: p.puntaje, familias: p.familias, detectores: p.detectores, desglose: JSON.stringify(p.desglose),
+    caso: p.caso_principal,
   }));
   const s = driver.session();
   try {
     await s.executeWrite(async (tx) => {
       await tx.run(`
         MATCH (u:${U}) WHERE u.riesgo_calculado IS NOT NULL
-        REMOVE u.riesgo_puntaje, u.riesgo_familias, u.riesgo_detectores, u.riesgo_desglose, u.riesgo_calculado`);
+        REMOVE u.riesgo_puntaje, u.riesgo_familias, u.riesgo_detectores, u.riesgo_desglose, u.riesgo_calculado, u.riesgo_caso`);
       for (let i = 0; i < filas.length; i += 2000) {
         await tx.run(`
           UNWIND $filas AS f
           MATCH (u:${U} {${K}: f.clave})
           SET u.riesgo_puntaje = f.puntaje, u.riesgo_familias = f.familias, u.riesgo_detectores = f.detectores,
-              u.riesgo_desglose = f.desglose, u.riesgo_calculado = datetime($calculado)`,
+              u.riesgo_desglose = f.desglose, u.riesgo_caso = f.caso, u.riesgo_calculado = datetime($calculado)`,
         { filas: filas.slice(i, i + 2000), calculado });
       }
     });

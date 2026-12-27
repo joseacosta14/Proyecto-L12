@@ -339,17 +339,40 @@ function evidenciaLegible(a) {
     const oferentes = l.n_oferentes ?? l.numero_oferentes;
     if (oferentes !== undefined) filas.push(["Oferentes", fmtNum(oferentes)]);
     if (Array.isArray(ev.protestantes_distintos) && ev.protestantes_distintos.length) filas.push(["Protestantes", ev.protestantes_distintos.join("; ")]);
+    const veces = (x) => `${x.toLocaleString("es-PY", { maximumFractionDigits: 1 })}×`;
+    const items = a.detector === "B8" && Array.isArray(ev.items)
+      ? [
+        el("h3", {}, `Ítems sobre la mediana (${ev.items.length}) · ${fmtGs(ev.exceso_total)} de diferencia`),
+        el("ul", {}, ev.items.map((it) => el("li", {},
+          `${it.descripcion ?? it.codigo} · ${fmtNum(it.cantidad)} ${String(it.unidad).toLowerCase()} a ${fmtGs(it.precio_unitario)} · ` +
+          `${veces(it.veces_mediana)} la mediana (${fmtGs(it.mediana)}, ${plural(it.n_referencia, "adjudicación", "adjudicaciones")}) · ${it.razon_social ?? it.proveedor ?? "—"}`))),
+        ev.posibles_errores_carga?.length ? el("h3", {}, `Probables errores de carga (${ev.posibles_errores_carga.length}, no suman)`) : null,
+        ev.posibles_errores_carga?.length
+          ? el("ul", {}, ev.posibles_errores_carga.map((it) => el("li", {}, `${it.descripcion ?? it.codigo} · ${fmtGs(it.precio_unitario)} · ${veces(it.veces_mediana)} la mediana`)))
+          : null,
+      ]
+      : [];
     return [
       el("h3", {}, "Licitación"),
       el("dl", {}, filas.flatMap(([t, v]) => [el("dt", {}, t), el("dd", {}, v)])),
       enlaceSeguro(l.url, "Ver el llamado en la DNCP"),
+      ...items,
     ];
   }
   if (a.detector === "A5" && Array.isArray(ev.empresas)) {
+    const inter = (e) => e.centralidad ? ` · intermediación en co-ofertas: percentil ${Math.round(e.centralidad.pct_intermediacion * 100)}` : "";
     return [
       el("h3", {}, "Empresas vinculadas"),
       el("ul", {}, ev.empresas.map((e) =>
-        el("li", {}, `${e.razon_social ?? e.ruc} · ganó ${plural(e.licitaciones_ganadas, "licitación", "licitaciones")}`))),
+        el("li", {}, `${e.razon_social ?? e.ruc} · ganó ${plural(e.licitaciones_ganadas, "licitación", "licitaciones")}${inter(e)}`))),
+    ];
+  }
+  if (a.detector === "C4" && Array.isArray(ev.fuera_de_rubro)) {
+    return [
+      el("h3", {}, `Licitaciones fuera de su rubro (${ev.fuera_de_rubro.length})`),
+      el("ul", {}, ev.fuera_de_rubro.map((x) => el("li", {},
+        `${fmtFecha(x.fecha)} · ${x.rubro_nombre} · ${fmtGs(x.monto)} · ${x.titulo ?? x.ocid}${x.institucion ? ` · ${x.institucion}` : ""} · ` +
+        `historial de ${plural(x.historial, "licitación", "licitaciones")} · afinidad ${Math.round(x.afinidad * 100)} % · nivel ${x.nivel}`))),
     ];
   }
   if (a.detector === "D1" && Array.isArray(ev.coincidencias)) {
@@ -369,7 +392,8 @@ function evidenciaLegible(a) {
     const nombreDe = (r) => nombres[r] ?? r;
     return [
       el("h3", {}, `Empresas del grupo (${ev.miembros.length})`),
-      el("ul", {}, ev.miembros.map((m) => el("li", {}, `${m.razon_social ?? m.ruc} · ${plural(m.victorias_unicas, "victoria", "victorias")}`))),
+      el("ul", {}, ev.miembros.map((m) => el("li", {}, `${m.razon_social ?? m.ruc} · ${plural(m.victorias_unicas, "victoria", "victorias")}` +
+        (m.centralidad ? ` · intermediación en co-ofertas: percentil ${Math.round(m.centralidad.pct_intermediacion * 100)}` : "")))),
       ev.externos?.length ? el("h3", {}, "Quiénes compiten desde afuera") : null,
       ev.externos?.length ? el("ul", {}, ev.externos.slice(0, 5).map((x) => el("li", {}, `${x.razon_social ?? x.ruc} · ${plural(x.ofertas, "oferta", "ofertas")}`))) : null,
       el("h3", {}, `Licitaciones compartidas (últimas ${ev.licitaciones.length})`),
@@ -533,10 +557,11 @@ async function cargarRanking() {
   if ($("r-familias").value) qs.set("familias", $("r-familias").value);
   const anio = $("r-anio").value.trim();
   if (/^\d{4}$/.test(anio)) qs.set("anio", anio);
+  if ($("r-agrupar").checked) qs.set("agrupar", "1");
   try {
     const r = await api(`/api/riesgo?${qs}`);
     $("r-conteo").textContent = r.total
-      ? `${fmtNum(r.total)} licitaciones con puntaje · ${r.desde + 1}–${Math.min(r.desde + r.licitaciones.length, r.total)}`
+      ? `${fmtNum(r.total)} ${r.agrupado ? "casos" : "licitaciones con puntaje"} · ${r.desde + 1}–${Math.min(r.desde + r.licitaciones.length, r.total)}`
       : "Ninguna licitación con estos filtros.";
     $("ranking").replaceChildren(...r.licitaciones.map((l, i) =>
       el("li", {
@@ -546,7 +571,12 @@ async function cargarRanking() {
         onkeydown: (e) => { if (e.key === "Enter") verRiesgo(l.ocid); },
       },
       el("div", { class: "recorte", title: l.titulo ?? l.ocid }, el("span", { class: "puntos" }, l.puntaje), `${r.desde + i + 1}. ${l.titulo ?? l.ocid}`),
-      el("span", { class: "chips" }, `${l.detectores.join(" + ")} · ${l.institucion ?? "—"} · ${fmtFecha(l.fecha_publicacion)}`)),
+      el("span", { class: "chips" }, `${l.detectores.join(" + ")} · ${l.institucion ?? "—"} · ${fmtFecha(l.fecha_publicacion)}`),
+      l.n_caso > 1
+        ? el("span", { class: "chips" }, r.agrupado
+          ? `Mismo caso en ${fmtNum(l.n_caso - 1)} licitación(es) más`
+          : `Caso repetido en ${fmtNum(l.n_caso)} licitaciones`)
+        : null),
     ));
     $("r-anterior").disabled = ranking.desde === 0;
     $("r-siguiente").disabled = ranking.desde + POR_PAGINA >= r.total;
@@ -625,7 +655,7 @@ function detalleUnidad(u) {
   ];
 }
 
-for (const id of ["r-detector", "r-familias"]) $(id).addEventListener("change", () => { ranking.desde = 0; cargarRanking(); });
+for (const id of ["r-detector", "r-familias", "r-agrupar"]) $(id).addEventListener("change", () => { ranking.desde = 0; cargarRanking(); });
 let esperaAnio;
 $("r-anio").addEventListener("input", () => {
   clearTimeout(esperaAnio);
@@ -795,6 +825,7 @@ function aplicarDominio(id) {
   $("buscar-etiqueta").textContent = v.buscar;
   $("f-q").placeholder = v.filtro;
   $("r-anio-etiqueta").hidden = dom !== "dncp";
+  $("r-agrupar-etiqueta").hidden = dom !== "dncp";
   $("r-anio").value = "";
   const opciones = () => [el("option", { value: "" }, "Todos"), ...dominios[dom].detectores.map((d) => el("option", { value: d.id }, `${d.id} · ${d.nombre}`))];
   $("f-detector").replaceChildren(...opciones());

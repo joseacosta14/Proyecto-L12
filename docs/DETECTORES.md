@@ -2,7 +2,7 @@
 
 Una alerta **no es una acusación**. Indica que un patrón aparece en los datos, con la evidencia que lo activa y los motivos de su nivel, para que una persona decida si vale la pena investigarlo. Toda alerta debe poder explicarse leyendo sus `motivos` y su `evidencia`.
 
-Código: `src/detectores/`. Cada detector tiene una consulta Cypher que extrae los datos y una función pura (`alertaA1`, `alertasB2`, `gruposFraccionamiento`…) que asigna el nivel y escribe los motivos. Las funciones puras son las que se prueban en `test/detectores.test.ts`, `test/detectores-bc.test.ts`, `test/fase6.test.ts`, `test/fase7.test.ts` y `test/fase8.test.ts`. Cada alerta lista en `licitaciones` todas las licitaciones a las que se refiere (la evidencia puede traer solo una muestra) y, si el nivel cambia entre ellas, `nivel_licitacion`; eso es lo que usa el puntaje ([PUNTAJE.md](PUNTAJE.md)). Los umbrales son parámetros (`PARAMETROS_A1`, etc.) y cualquier cambio debe quedar anotado aquí.
+Código: `src/detectores/`. Cada detector tiene una consulta Cypher que extrae los datos y una función pura (`alertaA1`, `alertasB2`, `gruposFraccionamiento`…) que asigna el nivel y escribe los motivos. Las funciones puras son las que se prueban en `test/detectores.test.ts`, `test/detectores-bc.test.ts`, `test/fase6.test.ts`, `test/fase7.test.ts`, `test/fase8.test.ts` y `test/fase11.test.ts`. Cada alerta lista en `licitaciones` todas las licitaciones a las que se refiere (la evidencia puede traer solo una muestra) y, si el nivel cambia entre ellas, `nivel_licitacion`; eso es lo que usa el puntaje ([PUNTAJE.md](PUNTAJE.md)). Los umbrales son parámetros (`PARAMETROS_A1`, etc.) y cualquier cambio debe quedar anotado aquí.
 
 ## Reglas comunes
 
@@ -58,7 +58,7 @@ La evidencia trae la lista de licitaciones con sus montos, los años, cuántas v
 | media | Ofertaron juntas en una licitación |
 | baja | Nunca ofertaron juntas: puede ser un gestor, un contador o una oficina compartida |
 
-La evidencia lista las empresas, cuántas licitaciones ganó cada una y hasta 10 licitaciones en las que coincidieron.
+La evidencia lista las empresas, cuántas licitaciones ganó cada una y hasta 10 licitaciones en las que coincidieron. Desde la Fase 11 trae también la centralidad de cada empresa en el grafo de co-ofertas (ver más abajo); si alguna está en el 1 % de mayor intermediación, los motivos lo dicen, pero el nivel no cambia.
 
 ## Topes de las modalidades (B3, C1)
 
@@ -119,7 +119,7 @@ Los motivos dicen si todos los llamados los ganó la misma empresa; hoy eso no s
 | media | Entre 20 % y 50 % |
 | baja | 10 veces o más: lo más probable es un error de carga (estimados de 13.200 Gs, unidades cambiadas) |
 
-**Pendiente:** el sobreprecio por ítem (precio unitario contra la mediana del mismo ítem del catálogo `catalogoNivel5DNCP`) necesita cargar los ítems de las adjudicaciones.
+El sobreprecio por ítem (precio unitario contra lo que pagaron otras instituciones) es B8.
 
 ## B5 · Ampliaciones sobre el tope
 
@@ -164,6 +164,28 @@ Los nombres de los protestantes se cargan a mano en cada protesta ("Consorcio Yp
 
 El resultado de cada protesta está en las resoluciones de la DNCP, no en campos del OCDS: el nivel no lo usa.
 
+## B8 · Precio unitario sobre la mediana del ítem
+
+**Sujeto:** la licitación. **Datos:** los ítems adjudicados del OCDS (`awards[].items`), cargados como `(:Adjudicacion)-[:INCLUYE_ITEM {unidad, cantidad, precio_unitario, monto}]->(:ItemCatalogo {codigo})` desde la Fase 11 ([DATOS_OCDS.md](DATOS_OCDS.md)).
+
+**Referencia:** para cada código del catálogo de la DNCP (nivel 5, por ejemplo `42131606-001`) y unidad de medida, la mediana del precio unitario de todas las adjudicaciones no canceladas en guaraníes. Solo se usa si hay **10 adjudicaciones o más de 3 instituciones o más** y si el precio del código es homogéneo: el p75 no pasa de **3 veces el p25** (`dispersionMaxima`). Con 2024–2026, la mediana de esa dispersión es 2,1. El límite deja afuera códigos como «Servidor» (4,8: puede costar 20 millones o 2.000 millones) y mantiene «Oxígeno líquido» (1,4) o «UPS de 2 KVA» (1,3).
+
+**Patrón:** un ítem está caro si su precio supera a la vez **2 veces la mediana** y la valla de atípicos (p75 + 3 × rango intercuartil). Cuenta si su exceso, (precio − mediana) × cantidad, es de 5 millones o más. Se alerta si el exceso de la licitación suma **20 millones o más**.
+
+| Nivel | Regla |
+|---|---|
+| alta | Exceso de 100 millones o más y algún ítem a 4 veces la mediana o más |
+| media | El resto de las que alertan |
+| baja | Solo hay ítems a 50 veces la mediana o más: lo más probable es un error de carga (unidad o cantidad). Esos ítems nunca suman al exceso |
+
+**Qué queda afuera:**
+- **Los servicios** (segmentos UNSPSC 70 en adelante): un mismo código de servicio abarca tareas muy distintas. «Mantenimiento de vehículos» va del cambio de aceite a la caja de cambios, y en una muestra de 3.000 procesos, el 56 % de los ítems de igual código con precios muy distintos dentro de una misma adjudicación eran de obras (segmento 72).
+- **Los inmuebles** (segmento 57) y la «Unidad Medida Global», que no son un precio unitario.
+
+**Límites:** un mismo código puede abarcar calidades, marcas o presentaciones distintas. Los precios de 2024 y de 2026 se comparan sin ajustar por inflación. En los contratos abiertos la cantidad es un máximo, así que el exceso es una cota superior.
+
+B4 y B8 casi no coinciden (7 licitaciones, lift 1,1): B4 compara contra el estimado de la propia licitación y B8 contra lo que pagaron otras instituciones. Por eso suman por separado ([PUNTAJE.md](PUNTAJE.md)).
+
 ## C1 · Proveedor nuevo con adjudicaciones grandes
 
 **Sujeto:** la empresa (personas jurídicas y sin tipo; no consorcios, que se forman para cada licitación).
@@ -205,6 +227,30 @@ Una institución chica o con una sola obra grande puede concentrar de forma leg�
 
 Ofertar estando amonestada no genera alerta. Una adjudicación durante una inhabilitación puede tener explicación (una medida judicial que suspendió la sanción): el motivo lo pide verificar.
 
+## C4 · Fuera de rubro
+
+**Sujeto:** la empresa; afecta a sus licitaciones fuera de rubro, cada una con su nivel. **Datos:** los ítems adjudicados (ver B8). El rubro de un ítem es su segmento UNSPSC: los dos primeros dígitos del código del catálogo de la DNCP (`src/detectores/rubros.ts`).
+
+El OCDS también trae `details.categories` de cada proveedor, pero es lo que el proveedor declara. Los ítems son lo que de verdad ganó.
+
+**Afinidad entre rubros:** no se decide a mano, sale de los datos. La afinidad de un rubro t con un rubro s es la parte de los proveedores que ganaron en s que también ganaron en t, sin contar al proveedor evaluado. Solo se mide si s tiene 20 proveedores o más. Una constructora (72) que vende materiales (30) es común; una farmacéutica (51) que gana una obra vial, no.
+
+**Patrón:** para cada licitación que gana un proveedor:
+- tiene un historial: **5 licitaciones o más** ganadas antes, en días anteriores;
+- el rubro principal de lo que ganó en ella (al menos el 50 % del monto) es uno en el que **nunca había ganado**;
+- la afinidad de ese rubro con todos los rubros de su historial es **menor al 3 %**;
+- ganó **50 millones o más** en ese rubro.
+
+| Nivel | Regla |
+|---|---|
+| alta | 500 millones o más, afinidad menor al 2 % y 10 licitaciones o más de historial |
+| media | 100 millones o más |
+| baja | El resto |
+
+Los proveedores con 8 rubros o más en su historial son comerciales generales: bajan un nivel. Cada proveedor genera una sola alerta. Los motivos dicen cuánto más ganó después en el rubro nuevo. En el puntaje la señal se reparte, como C1 (8 puntos).
+
+**Límites:** el historial son los procesos cargados (los que tuvieron movimiento desde 2024, algunos adjudicados antes), así que no se ve lo que el proveedor vendió fuera de ellos. Un proveedor que amplía su giro de forma legítima también salta. La clasificación de los servicios en UNSPSC es ruidosa: el transporte de caudales aparece como servicio financiero (84) y no como seguridad (92). Por eso el umbral de afinidad es bajo.
+
 ## D1 · Funcionario proveedor
 
 **Sujeto:** la empresa de una persona física (su RUC es su cédula más el DV). **Fuentes:** DNCP (adjudicaciones), SFP (nómina), DNIT (nombre oficial). Detalle del cruce en [FUENTES.md](FUENTES.md).
@@ -237,6 +283,7 @@ Dos empresas quedan unidas si ofertaron juntas en al menos 2 licitaciones, con u
 - **Mismas empresas con varios identificadores:** las extranjeras no tienen RUC y la DNCP les da varios ("E-00016351", "CMA-SMALL-SYSTEMS-AKTIEBOLAG"), con el nombre escrito distinto. Sin unirlas, una empresa "competía" consigo misma. Se unen los identificadores que no son RUC paraguayo y cuyas tres primeras palabras del nombre coinciden; los RUC paraguayos nunca se unen.
 - **Vínculos entre miembros:** el mismo criterio que A1 (teléfono, email o titular que usan hasta 5 empresas, dirección que usan hasta 3).
 - **Concentración:** un grupo se concentra en una institución si ella tiene al menos 60 % de sus licitaciones compartidas. Los grupos repartidos en muchas instituciones suelen ser mercados con pocos proveedores en el país (oxígeno medicinal, explosivos, alcohol absoluto).
+- **Centralidad (Fase 11):** PageRank ponderado e intermediación (betweenness, sin pesos) de GDS sobre el mismo grafo, con concurrencia 1, y el percentil de cada empresa. Una empresa con mucha intermediación une grupos de oferentes que de otro modo no se cruzan. Es evidencia en A5 y A6, y los motivos la mencionan si la empresa está en el 1 % más alto, pero el nivel no cambia: que un proveedor compita en muchos mercados no es, por sí solo, una señal.
 
 ## A3 · Rotación de ganadores
 
@@ -409,15 +456,30 @@ Ajustes hechos al ver los resultados:
 - Contar instituciones dejaba en nivel bajo a grupos que hacen casi todo en un municipio y algo en los vecinos. Ahora se mira la parte de la institución principal.
 - Los tres mercados de pocos proveedores en nivel alto son lo esperable según las reglas, pero pueden ser legítimos: los motivos lo aclaran y hay que compararlos con el rubro.
 
+## Quinta corrida (2026-12-27, Fase 11, datos 2024–2026)
+
+Se cargaron los ítems adjudicados: 1.714.280 ítems del OCDS, que quedaron en 1.102.012 relaciones `INCLUYE_ITEM` (se suman los repetidos con el mismo código, unidad y precio) sobre 15.620 códigos del catálogo. La carga solo de ítems (`npm run ingest -- <archivo> --solo items`) tarda unos 70 s para los tres años.
+
+| Detector | Alertas | Alta | Media | Baja | Notas |
+|---|---|---|---|---|---|
+| B8 | 516 | 172 | 268 | 76 | Las de mayor exceso: ómnibus de una municipalidad a 7 veces la mediana, oxígeno líquido del MSPBS a 3 veces, una prueba de laboratorio (tiempo de trombina) a 9,5 veces por determinación y 787 UPS de 2 KVA del MITIC a 17 veces. En las de laboratorio el precio por determinación suele incluir el equipo en comodato: hay que leer el pliego |
+| C4 | 9 | 0 | 6 | 3 | Un proveedor de alimentos que gana un servicio de corte de ramas de la ANDE por 1.704 millones; una distribuidora de equipos médicos que gana certificados ambientales del MOPC |
+
+Ajustes hechos al ver los resultados:
+- La primera versión de B8 promediaba los ítems de igual código dentro de una adjudicación y comparaba también los servicios: daba 937 alertas, la mayoría de servicios o códigos genéricos. Ahora solo se suman los ítems de igual precio, se excluyen los servicios y se exige un precio homogéneo (p75 ≤ 3 × p25): quedaron 516.
+- El proveedor de un ítem que es un probable error de carga no queda involucrado en la alerta si hay otros ítems que cuentan.
+- C4 empezó con un umbral de afinidad del 5 % y daba 11 alertas. Algunas eran saltos razonables, como de seguros a servicios de salud. Con el 3 % quedaron 9.
+
 ## Pendiente
 
 - Tabla de códigos de localidad: la ciudad `"1000"` en lugar de "Asunción" separa direcciones iguales (falso negativo en A1 y A5).
 - Calibrar los umbrales y los pesos del puntaje contra casos públicos conocidos (sanciones de la DNCP, causas judiciales): la herramienta está lista (`npm run calibrar`, [PUNTAJE.md](PUNTAJE.md)), faltan los casos.
-- B4 por ítem (precios unitarios).
+- B8: ajustar los precios por inflación (o comparar dentro del mismo año) cuando haya más años cargados.
 - C3: cargar las sanciones reales de la DNCP y comprobar su formato ([FUENTES.md](FUENTES.md)).
 - D1 para sociedades: necesita socios o representantes con cédula (registro de proveedores de la DNCP o Registro Público de Comercio). La Fase 7 cubre en parte a los funcionarios que declararon su vínculo con una sociedad (D5).
 - D3: aportes de campaña del TSJE.
 - D2: completar la lista de PEP con las autoridades electas del TSJE, para incluir a quienes no presentaron la DJCI.
 - A4 con montos ofertados (el "porcentaje fijo sobre el ganador"): necesita una fuente con los montos de las ofertas perdedoras.
-- Centralidad (PageRank, intermediación) sobre el grafo de co-ofertas como evidencia adicional en A5 y A6.
+- Centralidad: hoy solo es evidencia en A5 y A6. Sin casos conocidos no se sabe si una intermediación alta debería subir el nivel.
+- C4: contrastar el rubro de los ítems con las categorías que declara el proveedor (`details.categories`).
 - B7 cuenta todas las protestas; en el puntaje pesa poco (4 puntos) y suma junto con las demás señales de la licitación ([PUNTAJE.md](PUNTAJE.md)).

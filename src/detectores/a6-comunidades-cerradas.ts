@@ -24,7 +24,7 @@
  */
 import type { Session } from "neo4j-driver";
 import {
-  agruparComunidades, cargarCoofertas, CONCENTRACION_MINIMA, comunidadesLouvain, idGrupo, licitacionEvidencia, metricasGrupo, PARAMETROS_COOFERTAS,
+  agruparComunidades, cargarCoofertas, centralidadCoofertas, centralidadEvidencia, INTERMEDIACION_DESTACADA, type Centralidad, CONCENTRACION_MINIMA, comunidadesLouvain, idGrupo, licitacionEvidencia, metricasGrupo, PARAMETROS_COOFERTAS,
   textoVinculos, type DatosCoofertas, type ParametrosCoofertas,
 } from "./coofertas.js";
 import type { Alerta, Detector, Nivel } from "./tipos.js";
@@ -43,7 +43,7 @@ export const PARAMETROS_A6: ParametrosA6 = {
 };
 
 /** Alerta de un grupo (o null si no es un grupo cerrado). Función pura. */
-export function alertaA6(miembros: string[], d: DatosCoofertas, p: ParametrosA6 = PARAMETROS_A6): Alerta | null {
+export function alertaA6(miembros: string[], d: DatosCoofertas, p: ParametrosA6 = PARAMETROS_A6, cent: Map<string, Centralidad> = new Map()): Alerta | null {
   if (miembros.length < p.minMiembros || miembros.length > p.maxMiembros) return null;
   const m = metricasGrupo(miembros, d);
   if (m.compartidas.length < p.minCompartidas || m.cerramiento < p.minCerramiento || m.exclusividad < p.minExclusividad) return null;
@@ -71,6 +71,11 @@ export function alertaA6(miembros: string[], d: DatosCoofertas, p: ParametrosA6 
   motivos.push(concentrada
     ? `${pct(parte)} de las licitaciones compartidas son de ${inst}${nInst > 1 ? ` (en total, ${nInst} instituciones)` : ""}.`
     : `Las licitaciones están repartidas en ${nInst} instituciones (la principal, ${inst}, con ${pct(parte)}): puede ser un mercado con pocos proveedores en el país. Comparar con el rubro.`);
+  const puentes = m.miembros.filter((r) => (cent.get(r)?.pct_intermediacion ?? 0) >= INTERMEDIACION_DESTACADA);
+  if (puentes.length) {
+    motivos.push(`${puentes.map(nombre).join(", ")} ${puentes.length > 1 ? "están" : "está"} en el 1 % de empresas con más intermediación ` +
+      "del grafo de co-ofertas: conecta(n) al grupo con otros oferentes (no cambia el nivel).");
+  }
   if (m.externos.length) motivos.push(`Quien más compite desde afuera: ${nombre(m.externos[0].ruc)} (${m.externos[0].ofertas} oferta(s)).`);
   motivos.push("El grupo sale del algoritmo de comunidades (Louvain) sobre quién oferta con quién: es una agrupación estadística, no prueba un acuerdo.");
 
@@ -87,7 +92,7 @@ export function alertaA6(miembros: string[], d: DatosCoofertas, p: ParametrosA6 
     involucra: m.miembros,
     licitaciones: m.compartidas.map((l) => l.ocid),
     evidencia: {
-      miembros: m.miembros.map((r) => ({ ruc: r, razon_social: nombre(r), victorias_unicas: m.victorias[r] ?? 0 })),
+      miembros: m.miembros.map((r) => ({ ruc: r, razon_social: nombre(r), victorias_unicas: m.victorias[r] ?? 0, centralidad: centralidadEvidencia(cent.get(r)) })),
       compartidas: m.compartidas.length, cerramiento: m.cerramiento, exclusividad: m.exclusividad,
       ganadas_por_miembros: m.ganadas_por_miembros, instituciones: m.instituciones, institucion_principal: m.institucion_principal,
       externos: m.externos.map((x) => ({ ...x, razon_social: nombre(x.ruc) })),
@@ -106,6 +111,7 @@ export const detectorA6: Detector<ParametrosA6> = {
   async ejecutar(session: Session, p: ParametrosA6) {
     const d = await cargarCoofertas(session, p);
     const grupos = agruparComunidades(await comunidadesLouvain(session, p), d);
-    return grupos.map((g) => alertaA6(g, d, p)).filter((a): a is Alerta => a !== null);
+    const cent = await centralidadCoofertas(session, p);
+    return grupos.map((g) => alertaA6(g, d, p, cent)).filter((a): a is Alerta => a !== null);
   },
 };

@@ -7,8 +7,14 @@
  * mismas licitaciones, porque entonces aparentan competir entre sí.
  *
  * No se cuentan las agrupaciones (consorcios, coaseguros).
+ *
+ * La evidencia trae la centralidad de cada empresa en el grafo de co-ofertas
+ * (PageRank e intermediación, GDS). Una empresa con mucha intermediación une
+ * grupos de oferentes que de otro modo no se cruzan; se menciona en los
+ * motivos pero no cambia el nivel.
  */
 import type { Session } from "neo4j-driver";
+import { centralidadCoofertas, centralidadEvidencia, INTERMEDIACION_DESTACADA, type Centralidad } from "./coofertas.js";
 import type { Alerta, Detector, Nivel } from "./tipos.js";
 
 export interface ParametrosA5 {
@@ -25,6 +31,7 @@ export interface EmpresaA5 {
   razon_social: string | null;
   tipo_persona: string | null;
   licitaciones_ganadas: number;
+  centralidad?: ReturnType<typeof centralidadEvidencia>;
 }
 
 export interface FilaA5 {
@@ -72,7 +79,7 @@ const ETIQUETA: Record<string, { nombre: string; el: string; o: string }> = {
 };
 
 /** Convierte una fila del grafo en una alerta con su nivel y sus motivos. Función pura. */
-export function alertaA5(f: FilaA5, p: ParametrosA5 = PARAMETROS_A5): Alerta {
+export function alertaA5(f: FilaA5, p: ParametrosA5 = PARAMETROS_A5, cent: Map<string, Centralidad> = new Map()): Alerta {
   const et = ETIQUETA[f.tipo] ?? { nombre: f.tipo, el: "El", o: "o" };
   const ganadoras = f.empresas.filter((e) => e.licitaciones_ganadas > 0).length;
   const motivos = [`${et.el} ${et.nombre} ${f.valor} aparece en ${f.empresas.length} empresas distintas.`];
@@ -89,6 +96,12 @@ export function alertaA5(f: FilaA5, p: ParametrosA5 = PARAMETROS_A5): Alerta {
     motivos.push("No ofertaron juntas en ninguna licitación: puede ser un gestor, contador u oficina compartida.");
   }
   motivos.push(`${ganadoras} de las ${f.empresas.length} empresas ganaron al menos una licitación.`);
+  const empresas = f.empresas.map((e) => ({ ...e, centralidad: centralidadEvidencia(cent.get(e.ruc)) }));
+  const puentes = empresas.filter((e) => (e.centralidad?.pct_intermediacion ?? 0) >= INTERMEDIACION_DESTACADA);
+  if (puentes.length) {
+    motivos.push(`${puentes.map((e) => e.razon_social ?? e.ruc).slice(0, 3).join(", ")} ${puentes.length > 1 ? "están" : "está"} en el 1 % de empresas ` +
+      "con más intermediación del grafo de co-ofertas: une grupos de oferentes que de otro modo no se cruzan (no cambia el nivel).");
+  }
 
   const { elementId, fuente, ...resto } = f;
   return {
@@ -100,7 +113,7 @@ export function alertaA5(f: FilaA5, p: ParametrosA5 = PARAMETROS_A5): Alerta {
     sujeto: { tipo: f.tipo === "direccion" ? "Direccion" : f.tipo === "persona" ? "Persona" : "Contacto", clave: f.valor, elementId },
     involucra: f.empresas.map((e) => e.ruc).sort(),
     licitaciones: [],
-    evidencia: resto,
+    evidencia: { ...resto, empresas },
     fuentes: fuente ? [fuente] : [],
   };
 }
@@ -112,6 +125,7 @@ export const detectorA5: Detector<ParametrosA5> = {
   parametros: PARAMETROS_A5,
   async ejecutar(session: Session, p: ParametrosA5) {
     const r = await session.run(QUERY, { minimo: p.minimoEmpresas });
-    return r.records.map((rec) => alertaA5(rec.toObject() as FilaA5, p));
+    const cent = await centralidadCoofertas(session);
+    return r.records.map((rec) => alertaA5(rec.toObject() as FilaA5, p, cent));
   },
 };

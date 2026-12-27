@@ -170,7 +170,7 @@ test("reporte: Markdown con desglose, oferentes, qué verificar y cédulas ocult
 
 test("API: filtros del ranking y validación del ocid", () => {
   assert.deepEqual(filtrosRanking(new URLSearchParams("detector=d1&familias=2&anio=2025")),
-    { detector: "D1", institucion: undefined, familias: 2, anio: 2025, limite: 50, desde: 0 });
+    { detector: "D1", institucion: undefined, familias: 2, anio: 2025, agrupar: false, limite: 50, desde: 0 });
   assert.throws(() => filtrosRanking(new URLSearchParams("familias=5")), ErrorPeticion);
   assert.throws(() => filtrosRanking(new URLSearchParams("institucion=a b")), ErrorPeticion);
   assert.equal(validarOcid("ocds-03ad3f-388443-1"), "ocds-03ad3f-388443-1");

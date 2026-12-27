@@ -34,7 +34,7 @@ npm run ingest -- data/raw/ocp-63/2026.jsonl.gz
 npm run stats
 ```
 
-Con varios años, cargarlos del más viejo al más nuevo: un mismo proceso puede venir en varios archivos y la última carga pisa sus datos. La ingesta es idempotente: se puede repetir sin duplicar datos. Opciones: `--limit N` (solo los primeros N registros) y `--lote N` (registros por transacción, por defecto 200).
+Con varios años, cargarlos del más viejo al más nuevo: un mismo proceso puede venir en varios archivos y la última carga pisa sus datos. La ingesta es idempotente: se puede repetir sin duplicar datos. Opciones: `--limit N` (solo los primeros N registros), `--lote N` (registros por transacción, por defecto 200) y `--solo items` (solo los ítems adjudicados, para una base cargada antes de la Fase 11).
 
 ## Cargar las otras fuentes
 
@@ -54,7 +54,7 @@ Si se cargan nuevos años del OCDS, hay que volver a correr `ingest:sfp` e `inge
 
 ```bash
 npm run detect                    # todos los detectores
-npm run detect -- --solo B3,D1    # solo algunos (A1 a A6, B1 a B7, C1 a C3, D1, D2, D4, D5)
+npm run detect -- --solo B3,D1    # solo algunos (A1 a A6, B1 a B8, C1 a C4, D1, D2, D4, D5)
 npm run detect -- --sin-guardar   # sin escribir (:Alerta) en el grafo
 ```
 
@@ -106,7 +106,7 @@ La API es de solo lectura (todo lo que no es `GET` responde 405) y devuelve JSON
 | `GET /api/nodos/:elementId` | Un nodo con las alertas que recaen sobre él o lo involucran |
 | `GET /api/nodos/:elementId/vecindario?limite=60` | Vecinos del nodo y su grado total |
 | `GET /api/buscar?q=texto` | Empresas, personas e instituciones por nombre, RUC u OCID |
-| `GET /api/riesgo?detector=D1&familias=2&anio=2025&institucion=id&limite=50&desde=0` | Licitaciones ordenadas por puntaje de riesgo |
+| `GET /api/riesgo?detector=D1&familias=2&anio=2025&institucion=id&agrupar=1&limite=50&desde=0` | Licitaciones ordenadas por puntaje de riesgo; con `agrupar=1`, una por caso (el mismo par de empresas, la misma persona…), con `n_caso` |
 | `GET /api/riesgo/pesos` | Pesos de cada detector, factores de nivel y alcance |
 | `GET /api/licitaciones/:ocid/riesgo` | Reporte de una licitación: puntaje, puesto, desglose, oferentes y contexto |
 | `GET /api/licitaciones/:ocid/reporte.md` | El mismo reporte en Markdown, con las cédulas ocultas |

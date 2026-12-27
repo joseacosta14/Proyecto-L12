@@ -2,6 +2,10 @@
  * Ingesta de datos OCDS de la DNCP al grafo.
  *
  *   npm run ingest -- data/raw/ocp-63/2026.jsonl.gz [--limit 1000] [--lote 200]
+ *   npm run ingest -- data/raw/ocp-63/2026.jsonl.gz --solo items
+ *
+ * `--solo items` carga solo los ítems adjudicados (precio unitario y catálogo),
+ * para bases cargadas antes de la Fase 11: las adjudicaciones ya tienen que estar.
  *
  * Es idempotente: correrlo dos veces sobre el mismo archivo no duplica nada.
  */
@@ -20,10 +24,15 @@ function arg(name: string, def?: string): string | undefined {
 async function main() {
   const file = process.argv.slice(2).find((a, i, all) => !a.startsWith("--") && !all[i - 1]?.startsWith("--"));
   if (!file) {
-    console.error("Uso: npm run ingest -- <archivo.jsonl.gz|.json> [--limit N] [--lote N] [--fuente texto]");
+    console.error("Uso: npm run ingest -- <archivo.jsonl.gz|.json> [--limit N] [--lote N] [--fuente texto] [--solo items]");
     process.exit(2);
   }
   const limit = Number(arg("limit", "0"));
+  const solo = arg("solo");
+  if (solo && solo !== "items") {
+    console.error("--solo solo admite 'items'");
+    process.exit(2);
+  }
   const porLote = Number(arg("lote", "200"));
   const meta = {
     fuente: arg("fuente", `DNCP OCDS v3 (OCP Data Registry pub. 63) · ${basename(file)}`)!,
@@ -51,7 +60,8 @@ async function main() {
 
   try {
     for await (const release of readReleases(file)) {
-      mergeBatches(batch, mapRelease(release));
+      const b = mapRelease(release);
+      mergeBatches(batch, solo === "items" ? { ...emptyBatch(), items: b.items } : b);
       registros++;
       enLote++;
       if (enLote >= porLote) await flush();

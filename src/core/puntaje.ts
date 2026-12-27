@@ -81,6 +81,11 @@ export interface PuntajeUnidad {
   /** Detectores que suman, ordenados por aporte. */
   detectores: string[];
   desglose: Aporte[];
+  /**
+   * El caso de la señal que más suma (un par de empresas en A1, una persona en
+   * D1…). Varias unidades con el mismo caso principal repiten el mismo hallazgo.
+   */
+  caso_principal: string | null;
 }
 
 export const redondear = (x: number) => Math.round(x * 10) / 10;
@@ -142,6 +147,7 @@ export function puntuar(senales: SenalPuntuable[], cfg: ConfigPuntaje): PuntajeU
     familias: [...new Set(suman.map((x) => pesos[x.detector].familia))].sort(),
     detectores: suman.map((x) => x.detector),
     desglose,
+    caso_principal: suman.length ? (suman[0].caso ?? suman[0].alerta) : null,
   };
 }
 

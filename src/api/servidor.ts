@@ -51,6 +51,15 @@ function entero(v: string | null, def: number, min: number, max: number, nombre:
   return n;
 }
 
+/** "1"/"true"/"si" → true, "0"/"false"/"no" o vacío → false. */
+function booleano(v: string | null, nombre: string): boolean {
+  if (v === null || v === "") return false;
+  const x = v.toLowerCase();
+  if (["1", "true", "si", "sí"].includes(x)) return true;
+  if (["0", "false", "no"].includes(x)) return false;
+  throw new ErrorPeticion(400, `${nombre} debe ser 1 o 0`);
+}
+
 /** Dominio de ?dominio= (por omisión la DNCP). */
 export function dominioDe(id: string | null) {
   const d = DOMINIOS.find((x) => x.id === (id || "dncp"));
@@ -111,6 +120,7 @@ export function filtrosRanking(qs: URLSearchParams): FiltrosRanking {
     detector, institucion,
     familias: familias || undefined,
     anio: anio || undefined,
+    agrupar: booleano(qs.get("agrupar"), "agrupar"),
     limite: entero(qs.get("limite"), 50, 1, 200, "limite"),
     desde: entero(qs.get("desde"), 0, 0, 1_000_000, "desde"),
   };

@@ -16,6 +16,7 @@ export const CONSTRAINTS: string[] = [
   "CREATE CONSTRAINT entidad_publica_codigo IF NOT EXISTS FOR (e:EntidadPublica) REQUIRE e.codigo IS UNIQUE",
   "CREATE CONSTRAINT sancion_id IF NOT EXISTS FOR (s:Sancion) REQUIRE s.id IS UNIQUE",
   "CREATE CONSTRAINT declaracion_id IF NOT EXISTS FOR (d:DeclaracionJurada) REQUIRE d.id IS UNIQUE",
+  "CREATE CONSTRAINT item_catalogo_codigo IF NOT EXISTS FOR (c:ItemCatalogo) REQUIRE c.codigo IS UNIQUE",
   "CREATE CONSTRAINT contacto_tipo_valor IF NOT EXISTS FOR (c:Contacto) REQUIRE (c.tipo, c.valor) IS UNIQUE",
 ];
 
@@ -26,6 +27,8 @@ export const INDEXES: string[] = [
   "CREATE INDEX adjudicacion_fecha IF NOT EXISTS FOR (a:Adjudicacion) ON (a.fecha_adjudicacion)",
   "CREATE INDEX alerta_detector IF NOT EXISTS FOR (a:Alerta) ON (a.detector, a.nivel)",
   "CREATE INDEX licitacion_riesgo IF NOT EXISTS FOR (l:Licitacion) ON (l.riesgo_puntaje)",
+  "CREATE INDEX licitacion_riesgo_caso IF NOT EXISTS FOR (l:Licitacion) ON (l.riesgo_caso)",
+  "CREATE INDEX item_catalogo_segmento IF NOT EXISTS FOR (c:ItemCatalogo) ON (c.segmento)",
   "CREATE INDEX persona_nombre IF NOT EXISTS FOR (p:Persona) ON (p.nombre_normalizado)",
   // Búsqueda por texto libre para el visualizador
   "CREATE FULLTEXT INDEX busqueda_nombres IF NOT EXISTS FOR (n:Empresa|Persona|Institucion) ON EACH [n.razon_social, n.nombre_normalizado, n.nombre]",

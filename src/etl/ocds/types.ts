@@ -102,6 +102,24 @@ export interface AdjudicadoRow {
   monto: number | null;
 }
 
+/** Ítems de una adjudicación con el mismo código de catálogo, unidad, moneda y precio unitario, sumados. */
+export interface ItemAdjudicadoRow {
+  id_adjudicacion: string;
+  /** Código del catálogo de la DNCP, nivel 5 ("56101502-9996"). */
+  codigo: string;
+  descripcion_catalogo: string | null;
+  /** Código UNSPSC (8 dígitos) y su descripción, de additionalClassifications. */
+  unspsc: string | null;
+  unspsc_descripcion: string | null;
+  unidad: string | null;
+  cantidad: number;
+  monto: number;
+  precio_unitario: number;
+  moneda: string | null;
+  /** Cuántos ítems del OCDS se sumaron. */
+  n_items: number;
+}
+
 export interface GraphBatch {
   instituciones: InstitucionRow[];
   empresas: EmpresaRow[];
@@ -112,12 +130,13 @@ export interface GraphBatch {
   ofertas: OfertaRow[];
   adjudicaciones: AdjudicacionRow[];
   adjudicados: AdjudicadoRow[];
+  items: ItemAdjudicadoRow[];
 }
 
 export function emptyBatch(): GraphBatch {
   return {
     instituciones: [], empresas: [], titulares: [], direcciones: [], contactos: [],
-    licitaciones: [], ofertas: [], adjudicaciones: [], adjudicados: [],
+    licitaciones: [], ofertas: [], adjudicaciones: [], adjudicados: [], items: [],
   };
 }
 

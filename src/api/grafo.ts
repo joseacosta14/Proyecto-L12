@@ -105,7 +105,8 @@ export function armarSubgrafo(nodos: NodoNeo4j[], relaciones: RelacionNeo4j[]): 
  * Licitaciones que cita la evidencia de una alerta, para dibujarlas en su subgrafo.
  * Los detectores sobre una licitación la citan en `licitacion`; los que abarcan varias
  * (A2, B2, B3, B6, C1, C2) las listan en `licitaciones`, A5 da ejemplos de co-ofertas
- * y C3, D1, D2 y D5 citan las adjudicaciones que coinciden en `coincidencias` (D4 las lista en `licitaciones`).
+ * C3, D1, D2 y D5 citan las adjudicaciones que coinciden en `coincidencias` (D4 las lista en `licitaciones`)
+ * y C4, las que ganó fuera de su rubro en `fuera_de_rubro`.
  */
 export function ocidsDeEvidencia(evidencia: Record<string, unknown>, max = 25): string[] {
   const out = new Set<string>();
@@ -114,5 +115,6 @@ export function ocidsDeEvidencia(evidencia: Record<string, unknown>, max = 25): 
   for (const l of (evidencia.licitaciones as { ocid?: string }[] | undefined) ?? []) if (l?.ocid) out.add(l.ocid);
   for (const o of (evidencia.ejemplos_co_ofertas as string[] | undefined) ?? []) if (typeof o === "string") out.add(o);
   for (const c of (evidencia.coincidencias as { ocid?: string }[] | undefined) ?? []) if (c?.ocid) out.add(c.ocid);
+  for (const c of (evidencia.fuera_de_rubro as { ocid?: string }[] | undefined) ?? []) if (c?.ocid) out.add(c.ocid);
   return [...out].slice(0, max);
 }

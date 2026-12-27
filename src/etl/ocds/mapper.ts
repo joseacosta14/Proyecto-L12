@@ -4,7 +4,7 @@ import {
   normalizeName, normalizePhones, normalizeRuc, parseAmount, parseDate, parseIntOrNull,
 } from "../normalize.js";
 import {
-  emptyBatch, type EmpresaRow, type GraphBatch,
+  emptyBatch, type EmpresaRow, type GraphBatch, type ItemAdjudicadoRow,
 } from "./types.js";
 
 /** Un compiled release OCDS de la DNCP. Se tipa de forma laxa: los datos reales varían. */
@@ -38,6 +38,43 @@ function tipoPersona(p: any): EmpresaRow["tipo_persona"] {
 /** Clave estable de un proveedor: su RUC normalizado o, si no tiene, el id de la parte. */
 export function rucDeParte(p: any): string | null {
   return normalizeRuc(p?.identifier?.id) ?? normalizeRuc(String(p?.id ?? "").replace(/^PY-RUC-/, ""));
+}
+
+/**
+ * Ítems de una adjudicación, sumados cuando coinciden código de catálogo,
+ * unidad, moneda y precio unitario (el mismo ítem repetido en varios lotes o
+ * lugares de entrega). Ítems con el mismo código y otro precio quedan aparte:
+ * en los servicios un código abarca tareas muy distintas.
+ * Se descartan los que no tienen código del catálogo de la DNCP, cantidad o
+ * precio unitario. Función pura.
+ */
+export function itemsDeAdjudicacion(idAdj: string, items: any[] | undefined): ItemAdjudicadoRow[] {
+  const out = new Map<string, ItemAdjudicadoRow>();
+  for (const it of items ?? []) {
+    const c = it?.classification;
+    const codigo = typeof c?.id === "string" && c.scheme === "catalogoNivel5DNCP" ? c.id.trim() : "";
+    const cantidad = parseAmount(it?.quantity);
+    const precio = parseAmount(it?.unit?.value?.amount);
+    if (!codigo || cantidad === null || cantidad <= 0 || precio === null || precio <= 0) continue;
+    const unidad: string | null = it?.unit?.name?.trim() || null;
+    const moneda: string | null = it?.unit?.value?.currency ?? null;
+    const k = `${codigo}|${unidad}|${moneda}|${precio}`;
+    let r = out.get(k);
+    if (!r) {
+      const u = (it.additionalClassifications ?? []).find((x: any) => x?.scheme === "UNSPSC");
+      r = {
+        id_adjudicacion: idAdj, codigo, descripcion_catalogo: c.description?.trim() || null,
+        unspsc: u?.id ? String(u.id) : null, unspsc_descripcion: u?.description?.trim() || null,
+        unidad, cantidad: 0, monto: 0, precio_unitario: 0, moneda, n_items: 0,
+      };
+      out.set(k, r);
+    }
+    r.cantidad += cantidad;
+    r.monto += cantidad * precio;
+    r.precio_unitario = precio;
+    r.n_items++;
+  }
+  return [...out.values()];
 }
 
 /** Convierte un compiled release OCDS en filas para el grafo. Función pura, sin acceso a la base. */
@@ -172,6 +209,7 @@ export function mapRelease(r: OcdsRelease): GraphBatch {
       // En consorcios o adjudicaciones compartidas no se conoce el reparto: monto solo si hay un único proveedor.
       b.adjudicados.push({ id_adjudicacion: idAdj, ruc, monto: suppliers.length === 1 ? monto : null });
     }
+    b.items.push(...itemsDeAdjudicacion(idAdj, a.items));
   }
 
   for (const ruc of oferentes) {

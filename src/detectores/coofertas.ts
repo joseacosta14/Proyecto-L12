@@ -18,7 +18,7 @@
 import { createHash } from "node:crypto";
 import type { Session } from "neo4j-driver";
 import neo4j from "neo4j-driver";
-import { agruparComunidades as agrupar, comunidadesLouvain as louvain } from "../core/gds.js";
+import { agruparComunidades as agrupar, centralidades, comunidadesLouvain as louvain, type Centralidad, type ProyeccionPares } from "../core/gds.js";
 import { claveEmpresa } from "../etl/fuentes/contraloria.js";
 import { ADJUDICACION_CANCELADA } from "./umbrales.js";
 
@@ -131,12 +131,9 @@ export async function cargarCoofertas(session: Session, p: ParametrosCoofertas):
   return { licitaciones, empresas, vinculos };
 }
 
-/**
- * Comunidades del grafo de co-ofertas con Louvain (GDS), con el proyector del
- * núcleo (src/core/gds.ts).
- */
-export function comunidadesLouvain(session: Session, p: ParametrosCoofertas): Promise<Map<string, number>> {
-  return louvain(session, {
+/** El grafo de co-ofertas para GDS: empresas unidas por las licitaciones en que ofertaron juntas. */
+function proyeccionCoofertas(p: ParametrosCoofertas): ProyeccionPares {
+  return {
     prefijo: "coofertas",
     clave: "ruc",
     pares: `
@@ -146,7 +143,32 @@ export function comunidadesLouvain(session: Session, p: ParametrosCoofertas): Pr
         AND COUNT { (e:Empresa)-[:OFERTO_EN]->(l) WHERE coalesce(e.tipo_persona, '') <> 'consorcio' } <= $maxOferentes
       WITH a, b, count(DISTINCT l) AS w WHERE w >= $minCoOfertas`,
     parametros: { maxOferentes: neo4j.int(p.maxOferentes), minCoOfertas: neo4j.int(p.minCoOfertas) },
-  });
+  };
+}
+
+/**
+ * Comunidades del grafo de co-ofertas con Louvain (GDS), con el proyector del
+ * núcleo (src/core/gds.ts).
+ */
+export function comunidadesLouvain(session: Session, p: ParametrosCoofertas): Promise<Map<string, number>> {
+  return louvain(session, proyeccionCoofertas(p));
+}
+
+/** Centralidad de cada empresa en el grafo de co-ofertas (PageRank, intermediación), por RUC. */
+export function centralidadCoofertas(session: Session, p: ParametrosCoofertas = PARAMETROS_COOFERTAS): Promise<Map<string, Centralidad>> {
+  return centralidades(session, proyeccionCoofertas(p));
+}
+
+export type { Centralidad };
+
+/** Percentil a partir del cual la intermediación de una empresa se menciona en los motivos. */
+export const INTERMEDIACION_DESTACADA = 0.99;
+
+/** Centralidad resumida para la evidencia. */
+export function centralidadEvidencia(c: Centralidad | undefined) {
+  if (!c) return null;
+  const r = (x: number) => Math.round(x * 1000) / 1000;
+  return { grado: c.grado, pagerank: r(c.pagerank), intermediacion: Math.round(c.intermediacion), pct_pagerank: r(c.pct_pagerank), pct_intermediacion: r(c.pct_intermediacion) };
 }
 
 /** Agrupa las empresas por comunidad, con los identificadores de una misma empresa unidos. */

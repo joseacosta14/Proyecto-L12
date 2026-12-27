@@ -35,6 +35,12 @@ export interface FiltrosRanking {
   familias?: number;
   /** Año de publicación. */
   anio?: number;
+  /**
+   * Una fila por caso: de las licitaciones cuyo aporte principal sale del mismo
+   * caso (el mismo par de empresas en A1, la misma persona en D1…), solo la de
+   * mayor puntaje, con cuántas más hay.
+   */
+  agrupar?: boolean;
 }
 
 export interface FilaRanking {
@@ -49,6 +55,9 @@ export interface FilaRanking {
   puntaje: number;
   familias: string[];
   detectores: string[];
+  /** Caso del aporte principal y cuántas licitaciones del ranking (con los filtros) comparten ese caso. */
+  caso: string | null;
+  n_caso: number;
 }
 
 export async function ranking(driver: Driver, f: FiltrosRanking) {
@@ -62,16 +71,26 @@ export async function ranking(driver: Driver, f: FiltrosRanking) {
     detector: f.detector ?? null, institucion: f.institucion ?? null,
     familias: f.familias ? neo4j.int(f.familias) : null, anio: f.anio ? neo4j.int(f.anio) : null,
   };
-  const [{ total }] = await leer<{ total: number }>(driver, `MATCH (l:Licitacion) ${where} RETURN count(l) AS total`, p);
-  const licitaciones = await leer<FilaRanking>(driver, `
+  // Con los filtros aplicados, cada licitación queda con su caso y el tamaño de ese caso;
+  // al agrupar, solo la primera de cada caso. Sin caso (ninguna señal suma) es su propio caso.
+  const base = `
     MATCH (l:Licitacion) ${where}
-    WITH l ORDER BY l.riesgo_puntaje DESC, size(l.riesgo_familias) DESC, l.ocid SKIP $desde LIMIT $limite
+    WITH l ORDER BY l.riesgo_puntaje DESC, size(l.riesgo_familias) DESC, l.ocid
+    WITH coalesce(l.riesgo_caso, l.ocid) AS caso, collect(l) AS ls
+    UNWIND (CASE WHEN $agrupar THEN ls[0..1] ELSE ls END) AS l
+    WITH l, caso, size(ls) AS n_caso`;
+  const q = { ...p, agrupar: Boolean(f.agrupar) };
+  const [{ total }] = await leer<{ total: number }>(driver, `${base} RETURN count(l) AS total`, q);
+  const licitaciones = await leer<FilaRanking>(driver, `
+    ${base}
+    ORDER BY l.riesgo_puntaje DESC, size(l.riesgo_familias) DESC, l.ocid SKIP $desde LIMIT $limite
     OPTIONAL MATCH (i:Institucion)-[:CONVOCA]->(l)
     RETURN l.ocid AS ocid, elementId(l) AS elementId, l.titulo AS titulo, i.nombre AS institucion, i.id_dncp AS institucion_id,
            l.modalidad AS modalidad, toString(date(l.fecha_publicacion)) AS fecha_publicacion, l.monto_estimado AS monto_estimado,
-           l.riesgo_puntaje AS puntaje, l.riesgo_familias AS familias, l.riesgo_detectores AS detectores`,
-  { ...p, desde: neo4j.int(f.desde), limite: neo4j.int(f.limite) });
-  return { total, desde: f.desde, limite: f.limite, licitaciones };
+           l.riesgo_puntaje AS puntaje, l.riesgo_familias AS familias, l.riesgo_detectores AS detectores,
+           l.riesgo_caso AS caso, n_caso`,
+  { ...q, desde: neo4j.int(f.desde), limite: neo4j.int(f.limite) });
+  return { total, desde: f.desde, limite: f.limite, agrupado: Boolean(f.agrupar), licitaciones };
 }
 
 // --- Reporte de una licitación ----------------------------------------------------
@@ -270,9 +289,11 @@ const VERIFICAR: Record<string, string> = {
   B4: "B4: el estimado del llamado y los precios unitarios frente a compras parecidas.",
   B5: "B5: las adendas o convenios modificatorios y su justificación.",
   B7: "B7: el contenido de la protesta y cómo la resolvió la DNCP.",
+  B8: "B8: las especificaciones técnicas de los ítems caros frente a las compras con las que se comparan (calidad, presentación, marca) y si el contrato es abierto.",
   C1: "C1: la fecha de constitución y la experiencia que acreditó la empresa.",
   C2: "C2: por qué la institución concentra las compras en este proveedor.",
   C3: "C3: si la sanción estaba vigente (y no suspendida) en la fecha de la adjudicación.",
+  C4: "C4: la experiencia que acreditó el proveedor en el rubro nuevo y si subcontrató la ejecución.",
   D1: "D1: el cargo del funcionario y si intervino en el llamado.",
   D2: "D2: la declaración jurada y si la persona intervino en el llamado o tiene poder sobre la institución.",
   D4: "D4: las fechas del cargo frente a las adjudicaciones.",
