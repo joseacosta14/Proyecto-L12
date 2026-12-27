@@ -168,7 +168,7 @@ El resultado de cada protesta está en las resoluciones de la DNCP, no en campos
 
 **Sujeto:** la licitación. **Datos:** los ítems adjudicados del OCDS (`awards[].items`), cargados como `(:Adjudicacion)-[:INCLUYE_ITEM {unidad, cantidad, precio_unitario, monto}]->(:ItemCatalogo {codigo})` desde la Fase 11 ([DATOS_OCDS.md](DATOS_OCDS.md)).
 
-**Referencia:** para cada código del catálogo de la DNCP (nivel 5, por ejemplo `42131606-001`) y unidad de medida, la mediana del precio unitario de todas las adjudicaciones no canceladas en guaraníes. Solo se usa si hay **10 adjudicaciones o más de 3 instituciones o más** y si el precio del código es homogéneo: el p75 no pasa de **3 veces el p25** (`dispersionMaxima`). Con 2024–2026, la mediana de esa dispersión es 2,1. El límite deja afuera códigos como «Servidor» (4,8: puede costar 20 millones o 2.000 millones) y mantiene «Oxígeno líquido» (1,4) o «UPS de 2 KVA» (1,3).
+**Referencia:** para cada código del catálogo de la DNCP (nivel 5, por ejemplo `42131606-001`), unidad de medida y año, la mediana del precio unitario de las adjudicaciones no canceladas en guaraníes de ese año, el anterior y el siguiente (`ventanaAnios`: 1; el año es el de la adjudicación o, si no tiene fecha, el de la publicación). Desde la Fase 12 la base tiene 2011–2026 y comparar todos los años juntos mezclaría precios de quince años de inflación. Solo se usa si hay **10 adjudicaciones o más de 3 instituciones o más** y si el precio del código es homogéneo: el p75 no pasa de **3 veces el p25** (`dispersionMaxima`). Con 2024–2026, la mediana de esa dispersión es 2,1. El límite deja afuera códigos como «Servidor» (4,8: puede costar 20 millones o 2.000 millones) y mantiene «Oxígeno líquido» (1,4) o «UPS de 2 KVA» (1,3).
 
 **Patrón:** un ítem está caro si su precio supera a la vez **2 veces la mediana** y la valla de atípicos (p75 + 3 × rango intercuartil). Cuenta si su exceso, (precio − mediana) × cantidad, es de 5 millones o más. Se alerta si el exceso de la licitación suma **20 millones o más**.
 
@@ -182,7 +182,7 @@ El resultado de cada protesta está en las resoluciones de la DNCP, no en campos
 - **Los servicios** (segmentos UNSPSC 70 en adelante): un mismo código de servicio abarca tareas muy distintas. «Mantenimiento de vehículos» va del cambio de aceite a la caja de cambios, y en una muestra de 3.000 procesos, el 56 % de los ítems de igual código con precios muy distintos dentro de una misma adjudicación eran de obras (segmento 72).
 - **Los inmuebles** (segmento 57) y la «Unidad Medida Global», que no son un precio unitario.
 
-**Límites:** un mismo código puede abarcar calidades, marcas o presentaciones distintas. Los precios de 2024 y de 2026 se comparan sin ajustar por inflación. En los contratos abiertos la cantidad es un máximo, así que el exceso es una cota superior.
+**Límites:** un mismo código puede abarcar calidades, marcas o presentaciones distintas. Dentro de la ventana de tres años los precios se comparan sin ajustar por inflación: con unos pocos puntos al año, la diferencia es chica frente al factor 2 que exige la señal. En los contratos abiertos la cantidad es un máximo, así que el exceso es una cota superior.
 
 B4 y B8 casi no coinciden (7 licitaciones, lift 1,1): B4 compara contra el estimado de la propia licitación y B8 contra lo que pagaron otras instituciones. Por eso suman por separado ([PUNTAJE.md](PUNTAJE.md)).
 
@@ -488,11 +488,48 @@ Ajustes hechos al ver los resultados:
 - D4 medía el período con datos como un solo intervalo y no veía el hueco de 2016–2023: ahora exige que la institución tenga actividad antes.
 - Los nombres de una sola palabra distintiva ("AUTOMOTOR", "JOBS", "CONDOR SACI") son la mayoría de las bajas: el nivel ya baja por eso y los motivos lo avisan.
 
+## Sexta corrida (2026-12-27, Fase 12, datos 2011–2026)
+
+Se cargó el histórico del OCDS: los 16 archivos anuales del OCP Data Registry, del más viejo al más nuevo (unos 7 minutos en total), y después se recargaron la nómina de la SFP y las declaraciones de la Contraloría. Grafo: 246.686 licitaciones, 274.638 adjudicaciones, 23.931 empresas, 470 instituciones, 405.959 ofertas y 3.349.589 ítems adjudicados sobre 23.857 códigos del catálogo. La base ocupa 4,3 GB. Los 22 detectores corren en 3 min 38 s; el más lento es A2 (61 s).
+
+| Detector | Alertas | Alta | Media | Baja | Con 2024–2026 |
+|---|---|---|---|---|---|
+| A1 | 757 | 510 | 167 | 80 | 106 |
+| A2 | 6.857 | 2.408 | 4.302 | 147 | 825 |
+| A3 | 14 | 3 | 11 | 0 | 7 |
+| A4 | 130 | 35 | 84 | 11 | 27 |
+| A5 | 85 | 24 | 12 | 49 | 6 |
+| A6 | 36 | 10 | 26 | 0 | 17 |
+| B1 | 42 | 13 | 17 | 12 | 42 |
+| B2 | 22 | 4 | 18 | 0 | 6 |
+| B3 | 86 | 25 | 61 | 0 | 30 |
+| B4 | 4.900 | 1.764 | 1.017 | 2.119 | 343 |
+| B5 | 2.241 | 58 | 2.024 | 159 | 451 |
+| B6 | 14 | 4 | 10 | 0 | 14 |
+| B7 | 9.594 | 593 | 1.008 | 7.993 | 2.848 |
+| B8 | 3.411 | 802 | 2.054 | 555 | 516 (427 con la ventana de años) |
+| C1 | 22 | 0 | 22 | 0 | 32 |
+| C2 | 23 | 3 | 20 | 0 | 55 |
+| C3 | 0 | 0 | 0 | 0 | 0 |
+| C4 | 68 | 9 | 37 | 22 | 9 |
+| D1 | 149 | 13 | 30 | 106 | 142 |
+| D2 | 35 | 0 | 12 | 23 | 22 |
+| D4 | 0 | 0 | 0 | 0 | 0 |
+| D5 | 117 | 0 | 9 | 108 | 77 |
+
+Puntaje: 64.585 licitaciones con alguna señal (mediana 6, p99 22,1, máximo 50).
+
+Qué cambió y por qué:
+- **B8 compara dentro de una ventana de tres años** (`ventanaAnios`). Sobre los mismos datos de 2024–2026 pasó de 516 a 427 alertas: ya no se compara un precio de 2026 con la mediana que incluía 2024.
+- **B1, B6, C1 y C2 casi no cambian:** comparan contra la mediana de su modalidad o su año, o miran solo adjudicaciones recientes, así que más años no agregan señales por sí solos. C1 y C2 bajan porque la referencia (mediana del gasto, primera adjudicación del proveedor) ahora tiene más historia.
+- **D1 casi no cambia (142 → 149):** la nómina de la SFP solo cubre 2024–2026 y D1 exige estar en la nómina a 12 meses o menos de la adjudicación. Para mirar los años anteriores hace falta la nómina de Hacienda 2013–2023 ([FUENTES_PY.md](FUENTES_PY.md)).
+- **D4 sigue en 0, ahora por los datos y no por la cobertura.** Con 2010-05 a 2026-05 los cargos de 2021 y 2023 ya tienen sus 12 meses previos. De los 163 cargos PEP con alguna empresa de control, 36 tienen una empresa que ganó en su institución, pero ninguna llega a 2 adjudicaciones durante el cargo. Hay pocas autoridades con empresas declaradas y menos todavía que le vendan a su propia institución.
+- **A2, B4, B5 y B7 crecen en proporción a los datos:** son por licitación o por par institución–proveedor, y el histórico multiplica por 8,6 las licitaciones.
+
 ## Pendiente
 
 - Tabla de códigos de localidad: la ciudad `"1000"` en lugar de "Asunción" separa direcciones iguales (falso negativo en A1 y A5).
 - Calibrar los umbrales y los pesos del puntaje contra casos públicos conocidos (sanciones de la DNCP, causas judiciales): la herramienta está lista (`npm run calibrar`, [PUNTAJE.md](PUNTAJE.md)), faltan los casos.
-- B8: ajustar los precios por inflación (o comparar dentro del mismo año) cuando haya más años cargados.
 - C3: cargar las sanciones reales de la DNCP y comprobar su formato ([FUENTES.md](FUENTES.md)).
 - D1 para sociedades: necesita socios o representantes con cédula (registro de proveedores de la DNCP o Registro Público de Comercio). La Fase 7 cubre en parte a los funcionarios que declararon su vínculo con una sociedad (D5).
 - D3: aportes de campaña del TSJE.

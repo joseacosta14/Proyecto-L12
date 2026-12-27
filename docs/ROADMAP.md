@@ -15,7 +15,7 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 
 | # | Fuente | Qué aporta | Uso principal | Estado |
 |---|---|---|---|---|
-| 1 | **DNCP – OCDS** (vía OCP Data Registry) | Llamados, ofertas, adjudicaciones con sus ítems (catálogo y precio unitario), contratos, enmiendas, partes | Núcleo del grafo | ✅ 2024–2026 |
+| 1 | **DNCP – OCDS** (vía OCP Data Registry) | Llamados, ofertas, adjudicaciones con sus ítems (catálogo y precio unitario), contratos, enmiendas, partes | Núcleo del grafo | ✅ 2011–2026 |
 | 2 | **DNCP – Proveedores (SIPE)** | Registro de proveedores, posiblemente representantes y socios | `:Persona`-`:Empresa` | ❓ |
 | 3 | **DNCP – Sanciones** | Proveedores inhabilitados o amonestados | Adjudicación a sancionados | ⏳ carga desde CSV lista; el sitio de la DNCP no responde ([FUENTES.md](FUENTES.md)) |
 | 4 | **DNCP – Protestas y reclamos** | Impugnaciones de llamados | Señal de proceso disputado | ✅ vienen en el OCDS (`complaints`, detector B7) |
@@ -24,8 +24,11 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | 7 | **Contraloría – Declaraciones juradas** | Declaraciones de intereses (DJCI): cargos, comités, vínculos con empresas propios y de familiares | Vínculos funcionario-empresa, PEP | ✅ DJCI 2023–2026 ([FUENTES.md](FUENTES.md)); bienes y rentas sin usar |
 | 8 | **TSJE – Autoridades electas y candidatos** | Personas expuestas políticamente (PEP) | Influencia política | ❌ el sitio bloquea los accesos automáticos; PEP desde la DJCI |
 | 9 | **TSJE – Financiamiento político** | Aportantes a campañas y partidos | Donante que luego gana contratos | ❌ ídem |
-| 10 | **Ministerio de Hacienda – Ejecución presupuestaria y pagos** | Pagos efectivos a proveedores | Pagado vs adjudicado | ❓ |
+| 10 | **Ministerio de Hacienda – Ejecución presupuestaria y pagos** | Obligaciones de pago por RUC y por llamado (2011–2018 en la API), nómina 2013–2025 | Pagado vs adjudicado, D1 histórico | 🔜 API anónima probada ([FUENTES_PY.md](FUENTES_PY.md)) |
 | 11 | **Gaceta Oficial / designaciones** | Nombramientos de autoridades | Fechas de poder vs fechas de adjudicación | ❓ |
+| 12 | **Abogacía del Tesoro – Beneficiarios finales** | Socios, directivos y beneficiarios finales con cédula y RUC | D1 para sociedades, A1 por personas, D5 por cédula | 🔜 CSV bajados ([FUENTES_PY.md](FUENTES_PY.md)) |
+
+Relevamiento completo de las bases públicas de Paraguay, con su acceso y su aporte al puntaje: [FUENTES_PY.md](FUENTES_PY.md).
 
 El dominio AML (Fase 10) no tiene fuente pública: se carga desde la exportación de un sujeto obligado en el formato de [AML.md](AML.md), o con datos sintéticos.
 
@@ -95,7 +98,7 @@ L1 estructuración de efectivo, L2 ciclo de fondos, L3 cuenta de paso, L4 perfil
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Infraestructura: Neo4j + APOC + GDS, esquema e índices | ✅ |
-| 2 | ETL OCDS: parser, normalización, carga idempotente, descarga masiva histórica | ✅ 2024–2026 cargados; falta el histórico 2011–2023 |
+| 2 | ETL OCDS: parser, normalización, carga idempotente, descarga masiva histórica | ✅ 2011–2026 cargados (Fase 12) |
 | 3 | Detectores A1, A2, A5 (los de claude.md) | ✅ ver [DETECTORES.md](DETECTORES.md) |
 | 4 | API REST y visor Cytoscape.js | ✅ `npm run api` (ver README) |
 | 5 | Detectores B (proceso y precio), C1 y C2 | ✅ ver [DETECTORES.md](DETECTORES.md); el sobreprecio por ítem pasa a la Fase 11 (B8); C3 pasa a la Fase 6 |
@@ -105,3 +108,5 @@ L1 estructuración de efectivo, L2 ciclo de fondos, L3 cuenta de paso, L4 perfil
 | 9 | Puntaje de riesgo explicable, calibración y reportes por licitación | ✅ puntaje, ranking, reporte y herramientas de calibración, ver [PUNTAJE.md](PUNTAJE.md); faltan casos conocidos para calibrar los pesos |
 | 10 | Generalización del core para otros dominios (AML) | ✅ núcleo agnóstico en `src/core/` con la DNCP como primer dominio, ver [ARQUITECTURA.md](ARQUITECTURA.md); dominio AML con detectores L1 a L7 probado con datos sintéticos, ver [AML.md](AML.md); visor para AML listo; faltan datos reales |
 | 11 | Pendientes de la DNCP: ítems adjudicados, B8, C4, centralidad y ranking por caso | ✅ ítems con precio unitario y catálogo en el grafo; B8 (precio unitario sobre la mediana) y C4 (fuera de rubro); PageRank e intermediación de GDS como evidencia en A5 y A6; ranking agrupado por caso. Ver [DETECTORES.md](DETECTORES.md) y [PUNTAJE.md](PUNTAJE.md) |
+| 12 | Histórico OCDS 2011–2026 y B8 por año | ✅ 246.686 licitaciones; B8 compara dentro de una ventana de tres años; relevamiento de fuentes públicas en [FUENTES_PY.md](FUENTES_PY.md); sexta corrida en [DETECTORES.md](DETECTORES.md) |
+| 13 | Informe técnico de hallazgos en PDF | 🔜 |

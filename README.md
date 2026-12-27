@@ -8,6 +8,7 @@ Modela las contrataciones públicas de Paraguay (datos abiertos OCDS de la DNCP)
 - Hoja de ruta, fuentes y detectores: [docs/ROADMAP.md](docs/ROADMAP.md)
 - Notas sobre los datos y decisiones del ETL: [docs/DATOS_OCDS.md](docs/DATOS_OCDS.md)
 - Fuentes SET, SFP, sanciones y Contraloría: [docs/FUENTES.md](docs/FUENTES.md)
+- Relevamiento de bases públicas de Paraguay (compras y lavado de dinero): [docs/FUENTES_PY.md](docs/FUENTES_PY.md)
 - Núcleo y dominios: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) · dominio de prevención de lavado de dinero: [docs/AML.md](docs/AML.md)
 
 ## Requisitos

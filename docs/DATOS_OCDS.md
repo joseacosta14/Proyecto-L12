@@ -82,6 +82,10 @@ La carga de 2026 tarda unos 15 s y es idempotente: dos corridas seguidas dan con
 
 `2025.jsonl.gz` (182 MB, 10.876 registros) y `2024.jsonl.gz` (186 MB, 12.470 registros) tardan unos 25 s cada uno. Los tres años juntos suman 28.728 licitaciones, 7.461 empresas, 449 instituciones, 67.886 adjudicaciones y 72.385 relaciones `OFERTO_EN`. Hay más licitaciones que registros porque cada archivo trae procesos actualizados ese año, aunque se publicaran antes.
 
+## Carga 2011–2026 (Fase 12)
+
+Los 16 archivos anuales suman unos 1,6 GB comprimidos y se cargan del más viejo al más nuevo, para que la última versión de cada proceso quede encima. Cada año tarda entre 8 y 52 s (2013 es el más grande: 38.045 registros). Hay que volver a cargar 2024–2026 al final si se agregan años viejos después. Con todo cargado: 246.686 licitaciones, 274.638 adjudicaciones, 23.931 empresas, 470 instituciones y 3.349.589 ítems adjudicados; la base de Neo4j ocupa 4,3 GB. Después hay que recargar la SFP (`--desde-cero`, unos 6 minutos) y la DJCI (unos 4 minutos).
+
 ## Decisiones del ETL (Fase 11)
 
 - **Ítems adjudicados:** cada `awards[].items` con código `catalogoNivel5DNCP`, cantidad y precio unitario (`unit.value.amount`) se carga como `(:Adjudicacion)-[:INCLUYE_ITEM {unidad, cantidad, precio_unitario, monto, moneda, n_items}]->(:ItemCatalogo {codigo, descripcion, unspsc, segmento, familia})`. En 2024–2026 hay 1.727.201 ítems en 15.625 códigos; el 99 % tiene código del catálogo y precio, y el 99 % está en guaraníes. Las unidades más comunes son «Unidad» (76 %), «Metros cuadrados» y «Metro lineal».

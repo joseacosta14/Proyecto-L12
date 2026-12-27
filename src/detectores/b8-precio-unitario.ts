@@ -6,16 +6,21 @@
  * en la misma unidad de medida. Es el "sobreprecio por ítem" que B4 (contra
  * el estimado de la propia licitación) no puede ver.
  *
- * Referencia: la mediana de todas las adjudicaciones del código y la unidad,
- * si hay al menos `minimoObservaciones` de `minimoInstituciones` instituciones
+ * Referencia: la mediana de las adjudicaciones del código y la unidad en una
+ * ventana de años alrededor del año del ítem (por defecto el mismo año, el
+ * anterior y el siguiente), si hay al menos `minimoObservaciones` de `minimoInstituciones` instituciones
  * distintas. Un ítem está "caro" si supera a la vez `factorMedia` veces la
  * mediana y la valla de valores atípicos (p75 + `vallaIqr` × rango
  * intercuartil). Solo se comparan códigos de precio homogéneo: el p75 no
  * puede pasar de `dispersionMaxima` veces el p25 (un "Servidor" puede ser de
  * 20 o de 2.000 millones, un "Oxígeno líquido" no).
  *
+ * La ventana evita comparar precios de 2011 con los de 2026 (Fase 12): con una
+ * inflación de unos pocos puntos al año, dentro de tres años la diferencia es
+ * chica frente al factor 2 que exige la señal.
+ *
  * Límites: un mismo código puede abarcar calidades o presentaciones distintas;
- * los precios de 2024 y de 2026 se comparan sin ajustar por inflación; en los
+ * dentro de la ventana los precios no se ajustan por inflación; en los
  * contratos abiertos la cantidad es un máximo, así que el exceso es una cota.
  * Se excluyen las unidades globales ("Unidad Medida Global"), que no son un
  * precio unitario, y los servicios (segmentos UNSPSC 70 en adelante): un
@@ -48,6 +53,8 @@ export interface ParametrosB8 {
   segmentoServicios: string;
   /** Segmentos de bienes que no tienen precio unitario comparable (57: inmuebles). */
   segmentosExcluidos: string[];
+  /** Años a cada lado del año del ítem que entran en su referencia (0: solo el mismo año). */
+  ventanaAnios: number;
 }
 
 export const PARAMETROS_B8: ParametrosB8 = {
@@ -64,11 +71,14 @@ export const PARAMETROS_B8: ParametrosB8 = {
   unidadesExcluidas: ["Unidad Medida Global"],
   segmentoServicios: "70",
   segmentosExcluidos: ["57"],
+  ventanaAnios: 1,
 };
 
 export interface Referencia {
   codigo: string;
   unidad: string;
+  /** Año del ítem al que se aplica (el centro de la ventana). */
+  anio: number;
   n: number;
   n_inst: number;
   mediana: number;
@@ -85,6 +95,8 @@ export interface ItemB8 {
   mediana: number;
   n_referencia: number;
   n_instituciones: number;
+  /** Año de la adjudicación, que define la ventana de la referencia. */
+  anio?: number;
   proveedor: string | null;
   razon_social: string | null;
 }
@@ -103,24 +115,31 @@ export interface FilaB8 {
   items: ItemB8[];
 }
 
+// El año de un ítem: el de la adjudicación o, si no tiene fecha, el de la publicación del llamado.
+const ANIO = "coalesce(a.fecha_adjudicacion.year, l.fecha_publicacion.year)";
+
+// Cada ítem entra en la referencia de su año y de los años vecinos (ventana centrada).
 const QUERY_REFERENCIAS = `
-MATCH (inst:Institucion)-[:CONVOCA]->(:Licitacion)-[:TIENE_ADJUDICACION]->(a:Adjudicacion)-[i:INCLUYE_ITEM]->(c:ItemCatalogo)
+MATCH (inst:Institucion)-[:CONVOCA]->(l:Licitacion)-[:TIENE_ADJUDICACION]->(a:Adjudicacion)-[i:INCLUYE_ITEM]->(c:ItemCatalogo)
 WHERE c.segmento < $servicios AND NOT c.segmento IN $segExcluidos AND i.moneda = 'PYG' AND i.unidad IS NOT NULL AND NOT i.unidad IN $excluidas
   AND NOT coalesce(a.estado, '') IN $canceladas
-WITH c.codigo AS codigo, i.unidad AS unidad, count(*) AS n, count(DISTINCT inst) AS n_inst,
-     percentileCont(i.precio_unitario, 0.5) AS mediana,
-     percentileCont(i.precio_unitario, 0.25) AS p25, percentileCont(i.precio_unitario, 0.75) AS p75
+WITH c.codigo AS codigo, i.unidad AS unidad, inst, i.precio_unitario AS precio, ${ANIO} AS anio_item
+WHERE anio_item IS NOT NULL
+UNWIND range(anio_item - $ventana, anio_item + $ventana) AS anio
+WITH codigo, unidad, anio, count(*) AS n, count(DISTINCT inst) AS n_inst,
+     percentileCont(precio, 0.5) AS mediana,
+     percentileCont(precio, 0.25) AS p25, percentileCont(precio, 0.75) AS p75
 WHERE n >= $minObs AND n_inst >= $minInst AND p25 > 0 AND p75 <= p25 * $dispersion
-RETURN codigo, unidad, n, n_inst, mediana, p25, p75
+RETURN codigo, unidad, anio, n, n_inst, mediana, p25, p75
 `;
 
 const QUERY_ITEMS = `
 UNWIND $refs AS ref
-MATCH (c:ItemCatalogo {codigo: ref.codigo})<-[i:INCLUYE_ITEM]-(a:Adjudicacion)
+MATCH (c:ItemCatalogo {codigo: ref.codigo})<-[i:INCLUYE_ITEM]-(a:Adjudicacion)<-[:TIENE_ADJUDICACION]-(l:Licitacion)
 WHERE i.unidad = ref.unidad AND i.moneda = 'PYG' AND i.precio_unitario >= ref.umbral
   AND (i.precio_unitario - ref.mediana) * i.cantidad >= $excesoItem
   AND NOT coalesce(a.estado, '') IN $canceladas
-MATCH (l:Licitacion)-[:TIENE_ADJUDICACION]->(a)
+  AND ${ANIO} = ref.anio
 OPTIONAL MATCH (e:Empresa)-[:ADJUDICADA_EN]->(a)
 WITH l, c, i, ref, collect(e)[0] AS e
 OPTIONAL MATCH (inst:Institucion)-[:CONVOCA]->(l)
@@ -129,7 +148,7 @@ RETURN elementId(l) AS elementId, l.ocid AS ocid, l.titulo AS titulo, inst.nombr
        toString(date(l.fecha_publicacion)) AS fecha_publicacion, l.url AS url, l.fuente AS fuente,
        {codigo: c.codigo, descripcion: c.descripcion, unidad: i.unidad, cantidad: i.cantidad,
         precio_unitario: i.precio_unitario, mediana: ref.mediana, n_referencia: ref.n, n_instituciones: ref.n_inst,
-        proveedor: e.ruc, razon_social: e.razon_social} AS item
+        anio: ref.anio, proveedor: e.ruc, razon_social: e.razon_social} AS item
 `;
 
 /** Precio a partir del cual un ítem de esta referencia está caro. Función pura. */
@@ -158,7 +177,7 @@ export function alertaB8(f: FilaB8, p: ParametrosB8 = PARAMETROS_B8): Alerta | n
       `${fmtGs(total)} más que a precio mediano.`);
     const top = validos[0];
     motivos.push(`El de mayor diferencia: ${top.descripcion ?? top.codigo} a ${fmtGs(top.precio_unitario)} por ${top.unidad.toLowerCase()} ` +
-      `(${veces(top.precio_unitario / top.mediana)} la mediana de ${fmtGs(top.mediana)}, sobre ${top.n_referencia} adjudicaciones de ${top.n_instituciones} instituciones).`);
+      `(${veces(top.precio_unitario / top.mediana)} la mediana de ${fmtGs(top.mediana)}, sobre ${top.n_referencia} adjudicaciones de ${top.n_instituciones} instituciones${top.anio ? (p.ventanaAnios ? ` entre ${top.anio - p.ventanaAnios} y ${top.anio + p.ventanaAnios}` : ` de ${top.anio}`) : ""}).`);
   } else {
     nivel = "baja";
     motivos.push(`Los ítems caros superan ${p.factorErrorCarga} veces la mediana: lo más probable es un error de carga (unidad o cantidad).`);
@@ -170,7 +189,7 @@ export function alertaB8(f: FilaB8, p: ParametrosB8 = PARAMETROS_B8): Alerta | n
   const cuentan = total >= p.excesoMinimo ? validos : posiblesErrores;
   const proveedores = [...new Set(cuentan.map((it) => it.razon_social ?? it.proveedor).filter(Boolean))];
   if (proveedores.length) motivos.push(`Adjudicados a: ${proveedores.slice(0, 5).join(", ")}${proveedores.length > 5 ? "…" : ""}.`);
-  motivos.push("Un mismo código puede abarcar calidades o presentaciones distintas, los precios no se ajustan por inflación y en contratos abiertos la cantidad es un máximo: comparar con el pliego.");
+  motivos.push("Un mismo código puede abarcar calidades o presentaciones distintas, se compara con compras de años cercanos sin ajustar por inflación y en contratos abiertos la cantidad es un máximo: comparar con el pliego.");
 
   const { elementId, fuente, items: _i, ...licitacion } = f;
   return {
@@ -208,7 +227,7 @@ export const detectorB8: Detector<ParametrosB8> = {
   parametros: PARAMETROS_B8,
   async ejecutar(session: Session, p: ParametrosB8) {
     const refs = (await session.run(QUERY_REFERENCIAS, {
-      excluidas: p.unidadesExcluidas, servicios: p.segmentoServicios, segExcluidos: p.segmentosExcluidos, canceladas: ADJUDICACION_CANCELADA, minObs: p.minimoObservaciones, minInst: p.minimoInstituciones, dispersion: p.dispersionMaxima,
+      excluidas: p.unidadesExcluidas, servicios: p.segmentoServicios, segExcluidos: p.segmentosExcluidos, canceladas: ADJUDICACION_CANCELADA, minObs: p.minimoObservaciones, minInst: p.minimoInstituciones, dispersion: p.dispersionMaxima, ventana: p.ventanaAnios,
     })).records.map((r) => r.toObject() as Referencia).filter((r) => r.mediana > 0);
     const filas: (Omit<FilaB8, "items"> & { item: ItemB8 })[] = [];
     for (let i = 0; i < refs.length; i += 2000) {
