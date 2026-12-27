@@ -19,7 +19,37 @@
   </header>
 
   <main class="disposicion">
-    <aside class="panel lista" aria-label="Alertas">
+    <aside class="panel lista" aria-label="Ranking y alertas">
+      <div class="pestanas" role="tablist">
+        <button id="tab-riesgo" type="button" role="tab" aria-selected="true" aria-controls="vista-riesgo">Ranking de riesgo</button>
+        <button id="tab-alertas" type="button" role="tab" aria-selected="false" aria-controls="vista-alertas">Alertas</button>
+      </div>
+
+      <div id="vista-riesgo" class="vista" role="tabpanel">
+        <div class="filtros">
+          <label>Detector que suma
+            <select id="r-detector"></select>
+          </label>
+          <label>Familias
+            <select id="r-familias">
+              <option value="">Cualquiera</option>
+              <option value="2">2 o más</option>
+              <option value="3">3 o más</option>
+            </select>
+          </label>
+          <label>Año
+            <input id="r-anio" type="number" min="2010" max="2100" placeholder="Todos">
+          </label>
+        </div>
+        <p id="r-conteo" class="conteo"></p>
+        <ul id="ranking" class="alertas"></ul>
+        <div class="paginas">
+          <button id="r-anterior" type="button">← Anteriores</button>
+          <button id="r-siguiente" type="button">Siguientes →</button>
+        </div>
+      </div>
+
+      <div id="vista-alertas" class="vista" role="tabpanel" hidden>
       <div class="filtros">
         <label>Detector
           <select id="f-detector">
@@ -64,6 +94,7 @@
         <button id="anterior" type="button">← Anteriores</button>
         <button id="siguiente" type="button">Siguientes →</button>
       </div>
+      </div>
     </aside>
 
     <section class="panel lienzo" aria-label="Grafo">
@@ -81,6 +112,7 @@
       <div id="detalle">
         <h2>Cómo leer las alertas</h2>
         <p>Una alerta es una <strong>señal de riesgo</strong>, no una acusación. Indica que un patrón aparece en los datos, junto con la evidencia y los motivos de su nivel, para que una persona decida si vale la pena investigarlo.</p>
+        <p>El <strong>puntaje de riesgo</strong> de una licitación suma las señales que la afectan, con un peso por detector y por nivel. Sirve para ordenar qué revisar primero; el reporte de cada licitación muestra de dónde sale cada punto.</p>
         <p>Fuente: DNCP, datos abiertos OCDS vía OCP Data Registry (CC BY 4.0).</p>
       </div>
     </aside>

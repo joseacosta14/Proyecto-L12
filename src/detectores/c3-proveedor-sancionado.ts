@@ -17,7 +17,7 @@
  * La alerta toma el nivel más alto.
  */
 import type { Session } from "neo4j-driver";
-import { PESO_NIVEL, type Alerta, type Detector, type Nivel } from "./tipos.js";
+import { PESO_NIVEL, nivelPorLicitacion, type Alerta, type Detector, type Nivel } from "./tipos.js";
 import { ADJUDICACION_CANCELADA, fmtGs } from "./umbrales.js";
 
 export type ParametrosC3 = Record<string, never>;
@@ -106,6 +106,8 @@ export function alertaC3(f: FilaC3): Alerta | null {
     motivos,
     sujeto: { tipo: "Empresa", clave: f.ruc, elementId },
     involucra: [f.ruc],
+    licitaciones: cs.map((c) => c.ocid),
+    nivel_licitacion: nivelPorLicitacion(cs),
     evidencia: { ...resto, coincidencias: cs.slice(0, 40), total_coincidencias: cs.length },
     fuentes: [...new Set([fuente, ...f.sanciones.map((s) => s.fuente)].filter((x): x is string => !!x))],
   };

@@ -115,6 +115,7 @@ export function alertasB2(filas: FilaB2[], p: ParametrosB2 = PARAMETROS_B2): Ale
       motivos,
       sujeto: { tipo: "Institucion", clave: f.institucion_id, elementId },
       involucra: [],
+      licitaciones: [],
       evidencia: { ...resto, proporcion_monto: proporcionMonto(f), proporcion_cantidad: proporcionCantidad(f), mediana_pares: medPares, n_pares: pares.length },
       fuentes: fuente ? [fuente] : [],
     });

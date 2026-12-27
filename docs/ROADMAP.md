@@ -81,7 +81,7 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | D5 | Declaración jurada | Funcionario que declara participación en una empresa que contrata con el Estado |
 
 ### Puntaje
-`riesgo(licitacion) = Σ peso_i × indicador_i`. Los pesos se calibran contra casos públicos conocidos (sanciones de la DNCP, causas judiciales) y se documenta cada ajuste.
+`riesgo(licitacion) = Σ peso_i × indicador_i`. Los pesos se calibran contra casos públicos conocidos (sanciones de la DNCP, causas judiciales) y se documenta cada ajuste. Implementado en la Fase 9: [PUNTAJE.md](PUNTAJE.md).
 
 ## Fases
 
@@ -95,5 +95,5 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | 6 | Fuentes SET, SFP y sanciones; detectores D1 y C3 | ✅ ver [FUENTES.md](FUENTES.md); faltan las sanciones reales (sitio de la DNCP inaccesible) |
 | 7 | Fuentes TSJE y Contraloría; detectores D2 a D5 | ✅ Contraloría (DJCI) y detectores D2, D4 y D5, ver [DETECTORES.md](DETECTORES.md); TSJE bloqueado, D3 pendiente |
 | 8 | GDS: comunidades, centralidad, rotación (A3, A4, A6) | ✅ A3, A4 y A6 con Louvain sobre co-ofertas, ver [DETECTORES.md](DETECTORES.md); centralidad pendiente |
-| 9 | Puntaje de riesgo explicable, calibración y reportes por licitación | |
+| 9 | Puntaje de riesgo explicable, calibración y reportes por licitación | ✅ puntaje, ranking, reporte y herramientas de calibración, ver [PUNTAJE.md](PUNTAJE.md); faltan casos conocidos para calibrar los pesos |
 | 10 | Generalización del core para otros dominios (AML) | |

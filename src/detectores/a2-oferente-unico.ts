@@ -122,6 +122,7 @@ export function alertaA2(f: FilaA2, p: ParametrosA2 = PARAMETROS_A2): Alerta {
     motivos,
     sujeto: { tipo: "Empresa", clave: f.ruc, elementId },
     involucra: [f.ruc],
+    licitaciones: f.licitaciones.map((l) => l.ocid),
     evidencia: { ...resto, monto_adjudicado_total: montos.length ? total : null },
     fuentes: fuente ? [fuente] : [],
   };

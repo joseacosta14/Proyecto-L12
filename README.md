@@ -59,15 +59,26 @@ npm run detect -- --sin-guardar   # sin escribir (:Alerta) en el grafo
 
 Cada corrida deja un reporte JSON en `data/alertas/` y reemplaza los nodos `(:Alerta)` del detector, vinculados con `[:SENALA]` al nodo sobre el que recaen y con `[:INVOLUCRA]` a las empresas de la evidencia. Cada alerta trae su nivel (alta, media, baja), los motivos de ese nivel en texto y los datos que la activan. Detalle de cada detector: [docs/DETECTORES.md](docs/DETECTORES.md).
 
+Cada alerta se vincula además con `[:AFECTA]` a todas las licitaciones a las que se refiere, y al terminar `detect` recalcula el **puntaje de riesgo** de cada licitación: una suma explicable de las señales que la afectan, con un peso por detector y por nivel. Método, pesos y calibración: [docs/PUNTAJE.md](docs/PUNTAJE.md).
+
+```bash
+npm run riesgo                    # recalcula el puntaje sin correr los detectores y muestra las primeras
+npm run calibrar                  # solapamiento entre detectores, sensibilidad y casos conocidos
+npm run reporte -- <ocid>         # reporte en Markdown de una licitación en data/reportes/
+npm run reporte -- --top 20       # las 20 de mayor puntaje
+```
+
+Los reportes ocultan las cédulas de las personas (`--con-cedulas` las deja, solo para uso interno).
+
 ## Visor y API
 
 ```bash
 npm run api                       # http://127.0.0.1:3000
 ```
 
-El visor lista las alertas con filtros por detector, nivel y texto. Al elegir una alerta dibuja su red (licitaciones, oferentes, ganadores, institución y lo que comparten las empresas) y muestra sus motivos y su evidencia. Un clic en un nodo muestra sus datos y sus alertas; un doble clic agrega sus vecinos al grafo. La búsqueda acepta nombre, RUC u OCID.
+El visor abre en el **ranking de riesgo**: las licitaciones de mayor puntaje, con filtros por detector, familias de señales y año. Al elegir una muestra de dónde sale cada punto, sus oferentes, el contexto de la institución y las otras señales de los oferentes, y permite descargar el reporte en Markdown. La pestaña **Alertas** lista las alertas con filtros por detector, nivel y texto. Al elegir una alerta dibuja su red (licitaciones, oferentes, ganadores, institución y lo que comparten las empresas) y muestra sus motivos y su evidencia. Un clic en un nodo muestra sus datos y sus alertas; un doble clic agrega sus vecinos al grafo. La búsqueda acepta nombre, RUC u OCID.
 
-La API es de solo lectura (todo lo que no es `GET` responde 405) y devuelve JSON:
+La API es de solo lectura (todo lo que no es `GET` responde 405) y devuelve JSON (salvo el reporte en Markdown):
 
 | Ruta | Qué devuelve |
 |---|---|
@@ -78,6 +89,10 @@ La API es de solo lectura (todo lo que no es `GET` responde 405) y devuelve JSON
 | `GET /api/nodos/:elementId` | Un nodo con las alertas que recaen sobre él o lo involucran |
 | `GET /api/nodos/:elementId/vecindario?limite=60` | Vecinos del nodo y su grado total |
 | `GET /api/buscar?q=texto` | Empresas, personas e instituciones por nombre, RUC u OCID |
+| `GET /api/riesgo?detector=D1&familias=2&anio=2025&institucion=id&limite=50&desde=0` | Licitaciones ordenadas por puntaje de riesgo |
+| `GET /api/riesgo/pesos` | Pesos de cada detector, factores de nivel y alcance |
+| `GET /api/licitaciones/:ocid/riesgo` | Reporte de una licitación: puntaje, puesto, desglose, oferentes y contexto |
+| `GET /api/licitaciones/:ocid/reporte.md` | El mismo reporte en Markdown, con las cédulas ocultas |
 
 Las adjudicaciones no se dibujan como nodos: la API las resume en una arista `GANO` de la empresa a la licitación, con el monto y la cantidad de lotes.
 

@@ -99,6 +99,7 @@ export function alertaA5(f: FilaA5, p: ParametrosA5 = PARAMETROS_A5): Alerta {
     motivos,
     sujeto: { tipo: f.tipo === "direccion" ? "Direccion" : f.tipo === "persona" ? "Persona" : "Contacto", clave: f.valor, elementId },
     involucra: f.empresas.map((e) => e.ruc).sort(),
+    licitaciones: [],
     evidencia: resto,
     fuentes: fuente ? [fuente] : [],
   };

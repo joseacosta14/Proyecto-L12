@@ -85,6 +85,7 @@ export function alertaA6(miembros: string[], d: DatosCoofertas, p: ParametrosA6 
     motivos,
     sujeto: { tipo: "Empresa", clave: sujeto, elementId: e.elementId },
     involucra: m.miembros,
+    licitaciones: m.compartidas.map((l) => l.ocid),
     evidencia: {
       miembros: m.miembros.map((r) => ({ ruc: r, razon_social: nombre(r), victorias_unicas: m.victorias[r] ?? 0 })),
       compartidas: m.compartidas.length, cerramiento: m.cerramiento, exclusividad: m.exclusividad,

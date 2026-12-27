@@ -1,10 +1,11 @@
 import type { Driver } from "neo4j-driver";
-import type { Alerta } from "./tipos.js";
+import { licitacionesAfectadas, type Alerta } from "./tipos.js";
 
 /**
  * Guarda las alertas de un detector como nodos (:Alerta) en el grafo:
  *   (:Alerta)-[:SENALA]->(sujeto)      el nodo sobre el que recae
  *   (:Alerta)-[:INVOLUCRA]->(:Empresa) las empresas de la evidencia
+ *   (:Alerta)-[:AFECTA]->(:Licitacion) las licitaciones a las que se refiere (puntaje)
  *
  * Cada corrida reemplaza las alertas anteriores del mismo detector, en una
  * sola transacción: no quedan alertas viejas de datos que ya no las activan.
@@ -25,6 +26,7 @@ export async function guardarAlertas(
     involucra: a.involucra,
     evidencia: JSON.stringify(a.evidencia),
     fuentes: a.fuentes,
+    afecta: licitacionesAfectadas(a),
   }));
 
   const session = driver.session();
@@ -48,6 +50,11 @@ export async function guardarAlertas(
              UNWIND f.involucra AS ruc
              MATCH (e:Empresa {ruc: ruc})
              CREATE (a)-[:INVOLUCRA]->(e)
+           }
+           CALL (a, f) {
+             UNWIND f.afecta AS x
+             MATCH (l:Licitacion {ocid: x.ocid})
+             CREATE (a)-[:AFECTA {nivel: x.nivel}]->(l)
            }`,
           { filas: filas.slice(i, i + 500), detector, generada },
         );

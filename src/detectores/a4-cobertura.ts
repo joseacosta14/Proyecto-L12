@@ -83,6 +83,7 @@ export function alertasA4(d: DatosCoofertas, p: ParametrosA4 = PARAMETROS_A4): A
       motivos,
       sujeto: { tipo: "Empresa", clave: x, elementId: e.elementId },
       involucra: [x, b],
+      licitaciones: ls.filter((l) => l.ganadores.includes(b)).map((l) => l.ocid),
       evidencia: {
         empresa: { ruc: x, razon_social: nombre(x) },
         beneficiario: { ruc: b, razon_social: nombre(b) },

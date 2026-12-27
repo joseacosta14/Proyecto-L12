@@ -80,6 +80,7 @@ export function alertaA3(miembros: string[], d: DatosCoofertas, p: ParametrosA3 
     motivos,
     sujeto: { tipo: "Empresa", clave: sujeto, elementId: d.empresas.get(sujeto)!.elementId },
     involucra: m.miembros,
+    licitaciones: m.unicas.map((l) => l.ocid),
     evidencia: {
       miembros: m.miembros.map((r) => ({ ruc: r, razon_social: nombre(r), victorias_unicas: m.victorias[r] ?? 0 })),
       licitaciones_un_ganador: n, ganadas_por_miembros: m.unicas_ganadas, cambios_de_ganador: m.cambios_de_ganador,

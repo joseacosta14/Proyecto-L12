@@ -386,6 +386,107 @@ function evidenciaLegible(a) {
   return [];
 }
 
+// --- Ranking de riesgo -----------------------------------------------------------
+
+const FAMILIAS = { A: "competencia", B: "proceso y precio", C: "proveedor", D: "conflicto de interés" };
+const ESTADOS = { ya_contada: "ya contada", mismo_grupo: "mismo grupo", contexto: "contexto", sin_peso: "sin peso" };
+const ranking = { desde: 0, seleccionada: null };
+
+function pestana(cual) {
+  for (const [tab, vista] of [["tab-riesgo", "vista-riesgo"], ["tab-alertas", "vista-alertas"]]) {
+    const activa = tab === `tab-${cual}`;
+    $(tab).setAttribute("aria-selected", String(activa));
+    $(vista).hidden = !activa;
+  }
+}
+$("tab-riesgo").addEventListener("click", () => pestana("riesgo"));
+$("tab-alertas").addEventListener("click", () => pestana("alertas"));
+
+async function cargarRanking() {
+  const qs = new URLSearchParams({ limite: POR_PAGINA, desde: ranking.desde });
+  if ($("r-detector").value) qs.set("detector", $("r-detector").value);
+  if ($("r-familias").value) qs.set("familias", $("r-familias").value);
+  const anio = $("r-anio").value.trim();
+  if (/^\d{4}$/.test(anio)) qs.set("anio", anio);
+  try {
+    const r = await api(`/api/riesgo?${qs}`);
+    $("r-conteo").textContent = r.total
+      ? `${fmtNum(r.total)} licitaciones con puntaje · ${r.desde + 1}–${Math.min(r.desde + r.licitaciones.length, r.total)}`
+      : "Ninguna licitación con estos filtros.";
+    $("ranking").replaceChildren(...r.licitaciones.map((l, i) =>
+      el("li", {
+        role: "option", tabindex: 0, "aria-selected": String(l.ocid === ranking.seleccionada), "data-id": l.ocid,
+        "aria-label": `${l.puntaje} puntos · ${l.titulo ?? l.ocid}`,
+        onclick: () => verRiesgo(l.ocid),
+        onkeydown: (e) => { if (e.key === "Enter") verRiesgo(l.ocid); },
+      },
+      el("div", { class: "recorte", title: l.titulo ?? l.ocid }, el("span", { class: "puntos" }, l.puntaje), `${r.desde + i + 1}. ${l.titulo ?? l.ocid}`),
+      el("span", { class: "chips" }, `${l.detectores.join(" + ")} · ${l.institucion ?? "—"} · ${fmtFecha(l.fecha_publicacion)}`)),
+    ));
+    $("r-anterior").disabled = ranking.desde === 0;
+    $("r-siguiente").disabled = ranking.desde + POR_PAGINA >= r.total;
+  } catch (e) {
+    $("r-conteo").textContent = `No se pudo cargar el ranking: ${e.message}`;
+  }
+}
+
+for (const id of ["r-detector", "r-familias"]) $(id).addEventListener("change", () => { ranking.desde = 0; cargarRanking(); });
+let esperaAnio;
+$("r-anio").addEventListener("input", () => {
+  clearTimeout(esperaAnio);
+  esperaAnio = setTimeout(() => { ranking.desde = 0; cargarRanking(); }, 400);
+});
+$("r-anterior").addEventListener("click", () => { ranking.desde = Math.max(0, ranking.desde - POR_PAGINA); cargarRanking(); });
+$("r-siguiente").addEventListener("click", () => { ranking.desde += POR_PAGINA; cargarRanking(); });
+
+async function verRiesgo(ocid) {
+  ranking.seleccionada = ocid;
+  for (const li of $("ranking").children) li.setAttribute("aria-selected", String(li.dataset.id === ocid));
+  try {
+    const r = await api(`/api/licitaciones/${encodeURIComponent(ocid)}/riesgo`);
+    cy.elements().remove();
+    const v = await expandir(r.licitacion.elementId);
+    cy.getElementById(r.licitacion.elementId).addClass("sujeto");
+    ponerDetalle(detalleRiesgo(r));
+    avisoVecinos(v);
+  } catch (e) { mostrarError(e); }
+}
+
+function detalleRiesgo(r) {
+  const l = r.licitacion;
+  const fila = (x) => el("tr", { class: x.estado === "suma" ? null : "no-suma" },
+    el("td", {}, nivel(x.nivel)),
+    el("td", {}, el("span", { class: "enlace-alerta", onclick: () => verAlerta(x.alerta) }, `${x.detector} · ${x.titulo}`),
+      el("br"), el("small", {}, x.explicacion)),
+    el("td", { class: "num" }, x.estado === "suma" ? String(x.puntos) : `0 (${ESTADOS[x.estado] ?? x.estado})`));
+  return [
+    el("h2", {}, el("span", { class: "puntos" }, r.puntaje), l.titulo ?? l.ocid),
+    el("p", { class: "aviso" }, r.aviso),
+    el("p", {}, r.puntaje > 0
+      ? `Puesto ${fmtNum(r.posicion)} de ${fmtNum(r.total_con_puntaje)}. Señales de ${plural(r.familias.length, "familia", "familias")}: ${r.familias.map((f) => `${f} (${FAMILIAS[f]})`).join(", ")}.`
+      : "Ninguna señal suma puntos para esta licitación."),
+    el("h3", {}, "De dónde sale el puntaje"),
+    r.desglose.length
+      ? el("table", { class: "desglose" }, el("tbody", {}, r.desglose.map(fila)))
+      : el("p", {}, "Sin alertas."),
+    el("h3", {}, "Licitación"),
+    el("dl", {}, [
+      ["OCID", l.ocid], ["Institución", l.institucion ?? "—"], ["Modalidad", l.modalidad ?? "—"], ["Estado", l.estado ?? "—"],
+      ["Publicada", fmtFecha(l.fecha_publicacion)], ["Monto estimado", fmtGs(l.monto_estimado)],
+    ].flatMap(([t, v]) => [el("dt", {}, t), el("dd", {}, v)])),
+    el("h3", {}, `Oferentes (${r.oferentes.length})`),
+    el("ul", {}, r.oferentes.map((o) => el("li", {}, `${o.razon_social ?? o.ruc} · RUC ${o.ruc}${o.gano ? ` · ganó ${fmtGs(o.monto_adjudicado)}` : ""}`))),
+    r.contexto_institucion.length ? el("h3", {}, "Contexto de la institución (no suma)") : null,
+    r.contexto_institucion.length ? el("ul", {}, r.contexto_institucion.map((a) =>
+      el("li", {}, nivel(a.nivel), el("span", { class: "enlace-alerta", onclick: () => verAlerta(a.id) }, `${a.detector} · ${a.titulo}`)))) : null,
+    r.antecedentes_oferentes.length ? el("h3", {}, `Otras señales de los oferentes (${r.antecedentes_oferentes.length})`) : null,
+    r.antecedentes_oferentes.length ? el("ul", {}, r.antecedentes_oferentes.map((a) =>
+      el("li", {}, nivel(a.nivel), el("span", { class: "enlace-alerta", onclick: () => verAlerta(a.id) }, `${a.detector} · ${a.titulo}`)))) : null,
+    el("a", { class: "boton", href: `/api/licitaciones/${encodeURIComponent(l.ocid)}/reporte.md`, download: true }, "Descargar reporte (Markdown)"),
+    el("p", {}, el("small", {}, `Calculado ${fmtFecha(r.calculado)}. Pesos y método: docs/PUNTAJE.md.`)),
+  ];
+}
+
 // --- Detalle de un nodo ----------------------------------------------------------
 
 const CAMPOS = {
@@ -409,6 +510,9 @@ async function verNodo(id) {
       el("dl", {}, campos.flatMap(([k, t, f]) =>
         n.props[k] === undefined || n.props[k] === null ? [] : [el("dt", {}, t), el("dd", {}, f ? f(n.props[k]) : String(n.props[k]))])),
       enlaceSeguro(n.props.url, "Ver en la DNCP"),
+      n.tipo === "Licitacion" && n.props.riesgo_puntaje > 0
+        ? el("button", { class: "boton", type: "button", onclick: () => verRiesgo(n.props.ocid) }, `Ver reporte de riesgo (${n.props.riesgo_puntaje} puntos)`)
+        : null,
       el("h3", {}, `Alertas (${n.alertas.length})`),
       n.alertas.length
         ? el("ul", {}, n.alertas.map((a) =>
@@ -472,6 +576,8 @@ async function inicio() {
   } catch (e) {
     $("resumen").textContent = `Sin conexión con la API: ${e.message}`;
   }
+  $("r-detector").replaceChildren(...[...$("f-detector").options].map((o) => el("option", { value: o.value }, o.textContent)));
+  cargarRanking();
   cargarAlertas();
 }
 

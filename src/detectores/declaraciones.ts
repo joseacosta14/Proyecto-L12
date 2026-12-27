@@ -21,7 +21,7 @@ import type { CargoDeclarado, RolTipo } from "../etl/fuentes/contraloria.js";
 import { esControl } from "../etl/fuentes/contraloria.js";
 import { mesesEntre } from "./d1-funcionario-proveedor.js";
 import type { Alerta, Nivel } from "./tipos.js";
-import { PESO_NIVEL } from "./tipos.js";
+import { PESO_NIVEL, nivelPorLicitacion } from "./tipos.js";
 import { bajarNivel, fmtGs } from "./umbrales.js";
 
 export interface CargoD extends CargoDeclarado { instituciones: string[]; declaracion: string }
@@ -279,6 +279,8 @@ export function alertaDeclarante(f: FilaDeclarante, r: ReglasDeclaraciones, titu
     motivos,
     sujeto: { tipo: "Persona", clave: f.documento, elementId: f.elementId },
     involucra: empresas.map((e) => e.ruc),
+    licitaciones: cs.map((c) => c.ocid),
+    nivel_licitacion: nivelPorLicitacion(cs),
     evidencia: {
       documento: f.documento,
       nombre,

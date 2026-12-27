@@ -181,6 +181,7 @@ export function alertaB3(f: FilaB3, g: GrupoB3, p: ParametrosB3 = PARAMETROS_B3)
     motivos,
     sujeto: { tipo: "Institucion", clave: f.institucion_id, elementId },
     involucra: ganadores,
+    licitaciones: g.llamados.map((l) => l.ocid),
     evidencia: { ...resto, total: g.total, tope: g.tope, cerca_del_tope: g.cerca_del_tope, licitaciones: g.llamados },
     fuentes: fuente ? [fuente] : [],
   };

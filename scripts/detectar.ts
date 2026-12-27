@@ -6,12 +6,14 @@
  *   npm run detect -- --sin-guardar   no escribe (:Alerta) en el grafo
  *
  * Deja un reporte JSON en data/alertas/ y, salvo --sin-guardar, reemplaza
- * los nodos (:Alerta) de cada detector que corre.
+ * los nodos (:Alerta) de cada detector que corre y recalcula el puntaje de
+ * riesgo de las licitaciones (src/riesgo/).
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { closeDriver, getDriver } from "../src/db/driver.js";
 import { DETECTORES, guardarAlertas, ordenarAlertas, type Alerta } from "../src/detectores/index.js";
+import { calcularRiesgo } from "../src/riesgo/calculo.js";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -58,6 +60,10 @@ async function main() {
     const archivo = join("data/alertas", `alertas-${generada.slice(0, 19).replace(/:/g, "-")}.json`);
     await writeFile(archivo, JSON.stringify(reporte, null, 2));
     console.log(`Reporte: ${archivo}${guardar ? " · alertas guardadas en el grafo como (:Alerta)" : ""}`);
+    if (guardar) {
+      const r = await calcularRiesgo(driver);
+      console.log(`Puntaje de riesgo: ${r.licitaciones_con_puntaje} licitaciones con puntaje (mediana ${r.percentiles.p50}, p99 ${r.percentiles.p99}, máximo ${r.percentiles.p100}).`);
+    }
   } finally {
     await closeDriver();
   }

@@ -23,6 +23,34 @@ export interface Alerta {
   evidencia: Record<string, unknown>;
   /** Fuentes de los datos de la evidencia (campo `fuente` de los nodos). */
   fuentes: string[];
+  /**
+   * ocid de todas las licitaciones a las que se refiere la señal (la evidencia
+   * puede traer solo una muestra). Es lo que suma en el puntaje de riesgo de
+   * cada licitación. Si falta y el sujeto es una licitación, se usa esa.
+   */
+  licitaciones?: string[];
+  /**
+   * Nivel de la señal en cada licitación, cuando no es el mismo para todas
+   * (D1: misma entidad u otra; C3: ganó u ofertó). En el puntaje cuenta el
+   * menor entre este y el de la alerta.
+   */
+  nivel_licitacion?: Record<string, Nivel>;
+}
+
+/** Licitaciones que afecta una alerta, con el nivel de la señal en cada una. */
+export function licitacionesAfectadas(a: Alerta): { ocid: string; nivel: Nivel }[] {
+  const ocids = a.licitaciones ? [...new Set(a.licitaciones)] : a.sujeto.tipo === "Licitacion" ? [a.sujeto.clave] : [];
+  return ocids.map((ocid) => {
+    const n = a.nivel_licitacion?.[ocid];
+    return { ocid, nivel: n && PESO_NIVEL[n] < PESO_NIVEL[a.nivel] ? n : a.nivel };
+  });
+}
+
+/** Mayor nivel de cada licitación en una lista de coincidencias. */
+export function nivelPorLicitacion(cs: { ocid: string; nivel: Nivel }[]): Record<string, Nivel> {
+  const out: Record<string, Nivel> = {};
+  for (const c of cs) if (!out[c.ocid] || PESO_NIVEL[c.nivel] > PESO_NIVEL[out[c.ocid]]) out[c.ocid] = c.nivel;
+  return out;
 }
 
 export interface Detector<P = Record<string, unknown>> {

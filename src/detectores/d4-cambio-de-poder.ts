@@ -76,6 +76,8 @@ export interface CambioD4 {
   antes: { desde: string; hasta: string; adjudicaciones: number; monto: number };
   despues: { desde: string; hasta: string; adjudicaciones: number; monto: number };
   licitaciones: AdjudicacionD[];
+  /** Las adjudicaciones posteriores al cargo: son las que suman en el puntaje. */
+  ocids_despues: string[];
 }
 
 /** Cambios de patrón de las empresas de una autoridad en su institución. Función pura. */
@@ -128,6 +130,7 @@ export function cambiosD4(f: FilaDeclarante, cob: Cobertura, p: ParametrosD4 = P
         antes: { desde: antesDesde, hasta: inicio, adjudicaciones: antes.length, monto: montoAntes },
         despues: { desde: inicio, hasta: despuesHasta, adjudicaciones: despues.length, monto: montoDespues },
         licitaciones: [...antes, ...despues].sort((a, b) => a.fecha.localeCompare(b.fecha)),
+        ocids_despues: despues.map((a) => a.ocid),
         nivel, motivos,
       });
     }
@@ -136,7 +139,7 @@ export function cambiosD4(f: FilaDeclarante, cob: Cobertura, p: ParametrosD4 = P
 }
 
 export function alertasD4(f: FilaDeclarante, cob: Cobertura, p: ParametrosD4 = PARAMETROS_D4): Alerta[] {
-  return cambiosD4(f, cob, p).map(({ nivel, motivos, empresa_element_id, ...c }) => ({
+  return cambiosD4(f, cob, p).map(({ nivel, motivos, empresa_element_id, ocids_despues, ...c }) => ({
     id: `D4:${c.documento}:${c.ruc}:${c.cargo.instituciones[0]}`,
     detector: "D4",
     titulo: `Cambio de poder: ${c.razon_social ?? c.ruc} en ${c.cargo.institucion}`,
@@ -144,6 +147,7 @@ export function alertasD4(f: FilaDeclarante, cob: Cobertura, p: ParametrosD4 = P
     motivos,
     sujeto: { tipo: "Empresa", clave: c.ruc, elementId: empresa_element_id },
     involucra: [c.ruc],
+    licitaciones: ocids_despues,
     evidencia: { ...c, cobertura: cob, licitaciones: c.licitaciones.slice(0, 40) },
     fuentes: f.fuentes,
   }));

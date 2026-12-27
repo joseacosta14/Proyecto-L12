@@ -106,6 +106,7 @@ export function alertaC1(f: FilaC1, p: ParametrosC1 = PARAMETROS_C1): Alerta {
     motivos,
     sujeto: { tipo: "Empresa", clave: f.ruc, elementId },
     involucra: [f.ruc],
+    licitaciones: lics.map((l) => l.ocid),
     evidencia: { ...resto, licitaciones: lics.slice(0, 25) },
     fuentes: fuente ? [fuente] : [],
   };

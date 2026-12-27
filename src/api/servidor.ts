@@ -9,6 +9,10 @@
  *   GET /api/nodos/:elementId
  *   GET /api/nodos/:elementId/vecindario?limite=60
  *   GET /api/buscar?q=texto
+ *   GET /api/riesgo?limite=50&desde=0&detector=A1&familias=2&anio=2025&institucion=id
+ *   GET /api/riesgo/pesos
+ *   GET /api/licitaciones/:ocid/riesgo
+ *   GET /api/licitaciones/:ocid/reporte.md
  *
  * Todo lo demás se sirve como archivo estático desde web/.
  */
@@ -20,6 +24,8 @@ import {
   buscar, estadisticas, listarAlertas, obtenerAlerta, obtenerNodo, subgrafoAlerta, vecindario,
   type FiltrosAlertas,
 } from "./consultas.js";
+import { archivoReporte, ranking, reporteLicitacion, reporteMarkdown, tablaPesos, type FiltrosRanking } from "../riesgo/reporte.js";
+import { ALCANCE_PLENO, FACTOR_NIVEL } from "../riesgo/puntaje.js";
 
 export class ErrorPeticion extends Error {
   constructor(public estado: number, mensaje: string) { super(mensaje); }
@@ -55,6 +61,29 @@ export function validarElementId(s: string): string {
   return s;
 }
 
+/** Valida los filtros de /api/riesgo. Función pura. */
+export function filtrosRanking(qs: URLSearchParams): FiltrosRanking {
+  const detector = qs.get("detector")?.toUpperCase() || undefined;
+  if (detector && !DETECTORES.test(detector)) throw new ErrorPeticion(400, "detector inválido (ejemplo: A1)");
+  const institucion = qs.get("institucion")?.trim() || undefined;
+  if (institucion && !/^[\w.-]{1,40}$/.test(institucion)) throw new ErrorPeticion(400, "institucion inválida");
+  const familias = entero(qs.get("familias"), 0, 0, 4, "familias");
+  const anio = entero(qs.get("anio"), 0, 0, 2100, "anio");
+  return {
+    detector, institucion,
+    familias: familias || undefined,
+    anio: anio || undefined,
+    limite: entero(qs.get("limite"), 50, 1, 200, "limite"),
+    desde: entero(qs.get("desde"), 0, 0, 1_000_000, "desde"),
+  };
+}
+
+/** ocid del OCDS ("ocds-03ad3f-388443-1"). */
+export function validarOcid(s: string): string {
+  if (!/^[A-Za-z0-9][\w.-]{0,99}$/.test(s)) throw new ErrorPeticion(400, "ocid inválido");
+  return s;
+}
+
 type Ruta = { re: RegExp; fn: (driver: Driver, m: RegExpMatchArray, qs: URLSearchParams) => Promise<unknown> };
 
 const RUTAS: Ruta[] = [
@@ -68,6 +97,16 @@ const RUTAS: Ruta[] = [
     fn: (d, m, qs) => vecindario(d, validarElementId(m[1]), entero(qs.get("limite"), 60, 1, 300, "limite")),
   },
   { re: /^\/api\/nodos\/([^/]+)$/, fn: (d, m) => obtenerNodo(d, validarElementId(m[1])) },
+  { re: /^\/api\/riesgo$/, fn: (d, _m, qs) => ranking(d, filtrosRanking(qs)) },
+  { re: /^\/api\/riesgo\/pesos$/, fn: async () => ({ pesos: tablaPesos(), factor_nivel: FACTOR_NIVEL, alcance_pleno: ALCANCE_PLENO }) },
+  { re: /^\/api\/licitaciones\/([^/]+)\/riesgo$/, fn: (d, m) => reporteLicitacion(d, validarOcid(m[1])) },
+  {
+    re: /^\/api\/licitaciones\/([^/]+)\/reporte\.md$/,
+    fn: async (d, m) => {
+      const r = await reporteLicitacion(d, validarOcid(m[1]));
+      return r && new Texto(reporteMarkdown(r), "text/markdown; charset=utf-8", archivoReporte(r.licitacion.ocid));
+    },
+  },
   {
     re: /^\/api\/buscar$/,
     fn: (d, _m, qs) => {
@@ -88,6 +127,11 @@ const CABECERAS = {
   "Referrer-Policy": "no-referrer",
   "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
 };
+
+/** Respuesta que no es JSON (el reporte en Markdown). */
+class Texto {
+  constructor(public cuerpo: string, public tipo: string, public archivo: string) {}
+}
 
 function enviarJson(res: ServerResponse, estado: number, cuerpo: unknown) {
   res.writeHead(estado, { ...CABECERAS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -131,6 +175,13 @@ export function crearServidor({ driver, dirWeb, extras = {} }: OpcionesServidor)
         if (!m) continue;
         const datos = await r.fn(driver, m, url.searchParams);
         if (datos === null) throw new ErrorPeticion(404, "no encontrado");
+        if (datos instanceof Texto) {
+          res.writeHead(200, {
+            ...CABECERAS, "Content-Type": datos.tipo, "Cache-Control": "no-store",
+            "Content-Disposition": `attachment; filename="${datos.archivo}"`,
+          });
+          return res.end(datos.cuerpo);
+        }
         return enviarJson(res, 200, datos);
       }
       throw new ErrorPeticion(404, "ruta desconocida");

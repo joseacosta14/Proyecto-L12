@@ -75,6 +75,8 @@ export function nodoVisor(n: NodoNeo4j): NodoVisor {
   if (tipo === "Alerta") delete props.evidencia;
   // Los cargos de una declaración también son JSON en texto: la evidencia de la alerta ya los trae.
   if (tipo === "DeclaracionJurada") delete props.cargos_json;
+  // El desglose del puntaje se entrega en /api/licitaciones/:ocid/riesgo.
+  if (tipo === "Licitacion") delete props.riesgo_desglose;
   return { id: n.elementId, tipo, etiqueta: etiquetaDe(tipo, props), props };
 }
 

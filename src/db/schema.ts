@@ -25,6 +25,7 @@ export const INDEXES: string[] = [
   "CREATE INDEX licitacion_id_llamado IF NOT EXISTS FOR (l:Licitacion) ON (l.id_llamado)",
   "CREATE INDEX adjudicacion_fecha IF NOT EXISTS FOR (a:Adjudicacion) ON (a.fecha_adjudicacion)",
   "CREATE INDEX alerta_detector IF NOT EXISTS FOR (a:Alerta) ON (a.detector, a.nivel)",
+  "CREATE INDEX licitacion_riesgo IF NOT EXISTS FOR (l:Licitacion) ON (l.riesgo_puntaje)",
   "CREATE INDEX persona_nombre IF NOT EXISTS FOR (p:Persona) ON (p.nombre_normalizado)",
   // Búsqueda por texto libre para el visualizador
   "CREATE FULLTEXT INDEX busqueda_nombres IF NOT EXISTS FOR (n:Empresa|Persona|Institucion) ON EACH [n.razon_social, n.nombre_normalizado, n.nombre]",

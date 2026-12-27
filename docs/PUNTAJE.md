@@ -1,0 +1,105 @@
+# Puntaje de riesgo por licitación (Fase 9)
+
+Código: `src/riesgo/`. El puntaje ordena qué licitaciones revisar primero. **No es una probabilidad de fraude ni una acusación**: es una suma de señales, cada una con su evidencia, y el reporte de cada licitación muestra de dónde sale cada punto.
+
+## Cálculo
+
+```
+riesgo(licitación) = Σ  puntos(detector) × factor(nivel) × alcance(señal)
+```
+
+- **Qué alertas cuentan.** Cada alerta se vincula con `(:Alerta)-[:AFECTA {nivel}]->(:Licitacion)` a todas las licitaciones a las que se refiere: la licitación misma (A1, B1, B4, B5, B7), las que ganó sin competencia (A2), las del grupo (A3, A6, B3), las que ganó el beneficiario (A4), las de los primeros meses del proveedor (C1), las del proveedor en la institución (C2), las que coinciden con la sanción, la nómina o la declaración (C3, D1, D2, D5) y las posteriores al cargo (D4).
+- **Factor del nivel:** alta 1, media 0,6, baja 0,3. En D1, C3, D2 y D5 el nivel puede cambiar entre licitaciones de una misma alerta (por ejemplo, D1 es alta si la persona estaba en la nómina de esa entidad ese mes y baja si era funcionaria de otra): cuenta el de cada licitación, nunca más que el de la alerta.
+- **Un aporte por detector.** Si varias alertas del mismo detector afectan a una licitación (dos funcionarios en D1), suma la de mayor aporte; las otras quedan en el desglose como "ya contada".
+- **Grupos.** Los detectores que miden lo mismo con los mismos datos suman una sola vez, el de mayor aporte:
+  - `coofertas`: A3, A4 y A6 (los tres salen del grafo de co-ofertas; A3 y A6 coinciden en 89 % de sus licitaciones).
+  - `dominio`: A2 y C2 (un proveedor que domina una institución; coinciden en 47 %).
+  - `declaraciones`: D2, D4 y D5 (la misma declaración jurada).
+- **Alcance.** Las señales sobre un conjunto (A2, A3, A4, A6, C1, C2) se reparten: hasta 5 licitaciones cuentan enteras y, más allá, por √(5 / n). Una empresa que gana 20 licitaciones sin competencia aporta la mitad a cada una. D1, C3 y las declaraciones no se reparten: cada adjudicación a un funcionario o a un sancionado es una señal propia.
+- **Contexto.** A5 (contacto compartido por muchas empresas), B2 (abuso de excepciones) y B6 (pico de fin de año) describen a una institución o a un contacto, no a licitaciones: no suman. El reporte los muestra como contexto.
+
+El puntaje se calcula al final de `npm run detect` (o con `npm run riesgo`) y queda en cada licitación: `riesgo_puntaje`, `riesgo_familias`, `riesgo_detectores`, `riesgo_desglose` (JSON con cada alerta y su cuenta) y `riesgo_calculado`.
+
+## Pesos
+
+| Detector | Puntos | Grupo | Se reparte | Por qué |
+|---|---|---|---|---|
+| C3 Proveedor sancionado | 30 | | | Un registro oficial: adjudicar a un inhabilitado está prohibido |
+| A1 Falsa competencia | 25 | | | Competidores que comparten contacto, dirección o persona en la misma licitación |
+| D1 Funcionario proveedor | 25 | | | Cruce por cédula con la nómina de la entidad que contrata |
+| D5 Declaración de intereses | 25 | declaraciones | | Vínculo declarado por el propio funcionario, a veces en el comité |
+| D2 PEP vinculado | 20 | declaraciones | | Igual que D5 para personas expuestas políticamente; sin comité, la señal es más indirecta |
+| A3 Rotación de ganadores | 20 | coofertas | sí | Patrón de reparto en un grupo cerrado |
+| A4 Ofertas de cobertura | 15 | coofertas | sí | |
+| B3 Fraccionamiento | 15 | | | Llamados partidos justo bajo el tope de una modalidad |
+| D4 Cambio de poder | 15 | declaraciones | | Temporal: puede haber explicaciones de demanda |
+| A6 Comunidad cerrada | 12 | coofertas | sí | Puede ser un mercado de pocos proveedores |
+| B4 Sobre lo estimado | 12 | | | Muchas son estimados mal cargados |
+| A2 Oferente único recurrente | 10 | dominio | sí | En municipios chicos, a menudo no hay más oferentes |
+| C1 Proveedor nuevo | 10 | | sí | Sin fecha de constitución no hay nivel alto |
+| B1 Plazo corto | 8 | | | |
+| B5 Ampliaciones | 8 | | | |
+| C2 Concentración del gasto | 6 | dominio | sí | |
+| B7 Proceso impugnado | 4 | | | Protestar es un derecho y es frecuente: 2.848 alertas, la mayoría con una sola protesta |
+| A5, B2, B6 | 0 | | | Contexto |
+
+Los pesos son una **primera propuesta razonada**, no están calibrados contra casos. Las señales que salen de un cruce por documento o de un registro oficial (C3, D1, D5) y la evidencia directa de vínculo entre competidores (A1) pesan más que los patrones estadísticos de proceso y precio (B), que tienen más explicaciones legítimas. Cualquier cambio de pesos tiene que quedar anotado en este archivo, con la corrida de `npm run calibrar` que lo justifica.
+
+## Calibración
+
+```bash
+npm run calibrar                    # coherencia interna y casos conocidos
+npm run calibrar -- --top 200       # tamaño del ranking alto
+npm run calibrar -- --sin B7        # evalúa los casos sin algún detector
+```
+
+Revisa:
+
+1. **Solapamiento** entre detectores: pares que salen juntos en las mismas licitaciones más de lo esperable (lift) y cuánto de uno está contenido en el otro. Un solapamiento alto entre dos detectores que miden lo mismo es doble conteo: así se formaron los grupos.
+2. **Dominancia:** qué parte de los puntos de las primeras licitaciones aporta cada detector.
+3. **Repetición:** si un mismo caso (un par de empresas en A1, una persona en D1) ocupa muchos puestos del ranking alto.
+4. **Sensibilidad:** cuántas de las primeras siguen arriba si se saca un detector.
+5. **Casos conocidos** (la calibración de verdad): dónde quedan en el ranking. Mide el percentil mediano de los positivos, qué parte cae en el 1 %, 5 % y 10 % más alto, y el AUC (la probabilidad de que un positivo tenga más puntaje que un negativo; sin negativos se compara contra el resto, que no está revisado, y es una cota inferior).
+6. **Sanciones de la DNCP**, cuando estén cargadas: las licitaciones que ganó la empresa en los 3 años antes de la sanción, evaluadas sin C3 (que usa las mismas sanciones).
+
+Cada corrida deja su resultado en `data/calibracion/corridas/` (no se sube al repositorio).
+
+### Casos conocidos
+
+`data/calibracion/casos.csv`, con una fila por caso:
+
+```csv
+tipo,clave,etiqueta,fuente,nota
+licitacion,ocds-03ad3f-XXXXXX-1,positivo,"Causa penal N° …, Juzgado …",sobreprecio confirmado
+licitacion,123456,negativo,"Auditoría CGR 2024, sin observaciones",
+empresa,80000000-1,positivo,"Resolución DNCP N° …",cuentan las licitaciones que ganó
+```
+
+- `tipo`: `licitacion` (la clave es el ocid o el ID de llamado) o `empresa` (el RUC; cuentan todas las licitaciones que ganó).
+- `etiqueta`: `positivo` si una fuente pública confirmó una irregularidad; `negativo` si se revisó y no se encontró.
+- `fuente`: obligatoria. Sin una fuente pública verificable (sentencia, imputación, resolución de la DNCP, informe de la Contraloría) no es un caso conocido. Una nota de prensa sola no alcanza para etiquetar un positivo.
+
+El archivo está vacío: no se cargaron casos todavía.
+
+### Primera corrida (2026-12-27, datos 2024–2026)
+
+28.728 licitaciones; 8.294 con alguna alerta que suma. Mediana 6 puntos, percentil 90 de 9,1, percentil 99 de 25, máximo 37. 7.853 tienen señales de una sola familia, 433 de dos y 8 de tres.
+
+- **Solapamiento:** A3 y A6 (89 %, lift 101) ya estaban en el mismo grupo. A2 y C2 (47 %, lift 3,6) se agruparon en esta corrida. A1 y B7 coinciden en 38 % (lift 3,8): las licitaciones grandes de medicamentos tienen muchos oferentes, por eso más pares vinculados y más protestas; no se agruparon porque miden cosas distintas.
+- **Dominancia:** A1 aporta 67 % de los puntos de las 100 primeras y D1, 22 %. Sin A1, 73 de las 100 primeras salen del ranking alto; sin D1, 28.
+- **Repetición:** un solo par de empresas vinculadas (A1) ocupa 17 de las 100 primeras; otro, 12; otro, 8. El ranking muestra el mismo caso varias veces: al revisar, conviene agrupar por par.
+- **Arriba del ranking:** licitaciones grandes de medicamentos del IPS y del MSPBS y de la ANDE con un par de oferentes vinculados, a veces adjudicadas sobre lo estimado y protestadas; y obras y asesorías municipales ganadas por funcionarios de la misma municipalidad (Naranjal, Nueva Toledo), a menudo sin competencia.
+- D4 y D5 dieron 0 alertas en esta corrida: la descarga de la DJCI estaba a medias (16.000 de 34.600 declaraciones) y la carga solo tenía 8. Hay que volver a correr `ingest:djci` y `detect -- --solo D2,D4,D5` cuando termine.
+
+Lo que queda abierto, que solo los casos pueden decidir: si A1 debe pesar 25 o menos, y si el peso de una señal repetida debe bajar cuando el mismo par aparece en muchas licitaciones.
+
+## Reporte por licitación
+
+```bash
+npm run reporte -- ocds-03ad3f-388443-1
+npm run reporte -- --top 20
+```
+
+El reporte (en `data/reportes/`, también en el visor y en `GET /api/licitaciones/:ocid/reporte.md`) trae: los datos de la licitación y su fuente; el puntaje, el puesto y las familias de señales; la tabla de cada alerta con su cuenta y si suma; los motivos y las fuentes de cada señal; los oferentes; el contexto de la institución (B2, B6); las otras señales de los oferentes, y qué verificar en los documentos según cada detector. Empieza con un aviso de que son señales y no acusaciones.
+
+Las cédulas que aparecen en los motivos se ocultan ("cédula ****833"); `--con-cedulas` las deja, solo para uso interno. El RUC de los proveedores es público en la DNCP y queda. Aun así, el reporte nombra personas: no publicarlo sin haber verificado el caso.

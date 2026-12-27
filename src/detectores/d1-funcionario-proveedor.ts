@@ -24,7 +24,7 @@
 import type { Session } from "neo4j-driver";
 import { normalizeName } from "../etl/normalize.js";
 import { nombreSetNormalizado } from "../etl/fuentes/set.js";
-import type { Alerta, Detector, Nivel } from "./tipos.js";
+import { nivelPorLicitacion, type Alerta, type Detector, type Nivel } from "./tipos.js";
 import { ADJUDICACION_CANCELADA, bajarNivel, fmtGs } from "./umbrales.js";
 
 export interface ParametrosD1 {
@@ -207,6 +207,8 @@ export function alertaD1(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): Alerta | n
     motivos,
     sujeto: { tipo: "Empresa", clave: f.ruc, elementId },
     involucra: [f.ruc],
+    licitaciones: cs.map((c) => c.ocid),
+    nivel_licitacion: nivelPorLicitacion(cs.map((c) => ({ ocid: c.ocid, nivel: NIVEL_TIPO[c.tipo] }))),
     evidencia: {
       ...resto,
       vinculos: vinculos.map(({ meses_entidad, ...v }) => ({ ...v, desde: v.meses[0] ?? null, hasta: v.meses[v.meses.length - 1] ?? null })),
