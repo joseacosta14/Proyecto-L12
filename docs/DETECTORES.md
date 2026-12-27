@@ -2,7 +2,7 @@
 
 Una alerta **no es una acusación**. Indica que un patrón aparece en los datos, con la evidencia que lo activa y los motivos de su nivel, para que una persona decida si vale la pena investigarlo. Toda alerta debe poder explicarse leyendo sus `motivos` y su `evidencia`.
 
-Código: `src/detectores/`. Cada detector tiene una consulta Cypher que extrae los datos y una función pura (`alertaA1`, `alertasB2`, `gruposFraccionamiento`…) que asigna el nivel y escribe los motivos. Las funciones puras son las que se prueban en `test/detectores.test.ts`, `test/detectores-bc.test.ts` y `test/fase6.test.ts`. Los umbrales son parámetros (`PARAMETROS_A1`, etc.) y cualquier cambio debe quedar anotado aquí.
+Código: `src/detectores/`. Cada detector tiene una consulta Cypher que extrae los datos y una función pura (`alertaA1`, `alertasB2`, `gruposFraccionamiento`…) que asigna el nivel y escribe los motivos. Las funciones puras son las que se prueban en `test/detectores.test.ts`, `test/detectores-bc.test.ts`, `test/fase6.test.ts` y `test/fase7.test.ts`. Los umbrales son parámetros (`PARAMETROS_A1`, etc.) y cualquier cambio debe quedar anotado aquí.
 
 ## Reglas comunes
 
@@ -229,6 +229,70 @@ Si la persona figura como contratada y lo adjudicado es una consultoría o aseso
 - La nómina de cada entidad tiene meses faltantes. La evidencia dice cuándo falta la del mes de la adjudicación.
 - La ley de contrataciones prevé inhabilidades para funcionarios de la convocante, pero si un caso concreto está alcanzado depende del cargo y de las fechas: eso lo decide quien investiga.
 
+## D2, D4 y D5 · Declaraciones juradas de intereses
+
+Los tres parten de las declaraciones juradas de intereses (DJCI, Ley 7089/2023) de la Contraloría, cargadas con `npm run ingest:djci` ([FUENTES.md](FUENTES.md)). En ellas, cada funcionario declara sus cargos públicos con fechas y sus vínculos con empresas: propios (socio, director, empleado…) o de familiares. Las empresas se unen **por razón social exacta y única**, porque el portal oculta los RUC; una persona que además es proveedor persona física se une por cédula (vínculo "titular"). La lógica común está en `src/detectores/declaraciones.ts`.
+
+**Sujeto:** la persona declarante (D2 y D5) o la empresa (D4). **Fuentes:** Contraloría (DJCI) y DNCP.
+
+Para cada empresa vinculada se clasifican sus adjudicaciones:
+
+| Caso | Qué significa |
+|---|---|
+| comité | La persona declaró integrar el comité de evaluación o administrar el contrato de una licitación (el ID del llamado viene en la observación del cargo) en la que la empresa ofertó |
+| misma institución, en el cargo | La empresa ganó en una institución donde la persona declaró un cargo, dentro de sus fechas |
+| misma institución, fuera de fechas | En esa institución, a 12 meses o menos del cargo, o con el cargo sin fechas |
+| otra institución, en el cargo | En otra institución, mientras la persona tenía un cargo (en D2, solo el cargo de PEP) |
+
+El vínculo puede ser **propio** o de un **familiar**, y de **control** (dueño, socio, directivo) o de **empleo** (empleado, docente, servicios).
+
+En todos los casos el nivel baja **uno** si la razón social tiene una sola palabra distintiva ("LUMINOTECNIA" puede ser otra empresa) o si la adjudicación es de fuera de las fechas declaradas del vínculo. Los motivos siempre avisan que el cruce es por nombre y enlazan el PDF oficial de la declaración.
+
+### D5 · Declaración de intereses
+
+Funcionarios que **no** son PEP (los PEP van en D2, para que la misma evidencia no cuente dos veces).
+
+| Caso | propio control | familiar control | propio empleo | familiar empleo |
+|---|---|---|---|---|
+| comité | alta | alta | media | media |
+| misma institución, en el cargo | alta | media | media | baja |
+| misma institución, fuera de fechas | media | baja | baja | — |
+| otra institución, en el cargo | baja | — | — | — |
+
+Un cargo de contrataciones en la institución (comité de evaluación, UOC, administrador de contratos, compras) sube un nivel. Un proveedor persona física que es funcionario solo entra si integró el comité de su propia licitación: lo demás ya lo cubre D1 con la nómina de la SFP.
+
+### D2 · PEP vinculado
+
+Personas expuestas políticamente por el cargo que **ellas mismas** declararon: autoridades electas (senadores, diputados, gobernadores, intendentes, concejales), ministros y viceministros, presidentes y miembros de directorios o consejos de entes públicos, magistrados y máximas autoridades de los órganos de control (`tipoPep` en `src/etl/fuentes/contraloria.ts`). Es una aproximación conservadora a la lista de la SEPRELAD: no incluye a directores generales ni a jefes de área, ni a los asesores o secretarios de una autoridad.
+
+| Caso | propio control | familiar control | propio empleo | familiar empleo |
+|---|---|---|---|---|
+| comité | alta | alta | media | media |
+| misma institución, en el cargo | alta | alta | media | baja |
+| misma institución, fuera de fechas | media | media | baja | baja |
+| otra institución, en el cargo de PEP | media | baja | — | — |
+
+"Propio control" incluye al PEP que es él mismo proveedor persona física (cruce por cédula).
+
+### D4 · Cambio de poder
+
+Una empresa vinculada a una autoridad (PEP, con un vínculo de control propio o de un familiar) empieza a ganar, o gana mucho más, en la institución de esa autoridad después de que asume. Compara los 12 meses anteriores y los 12 siguientes (o hasta el fin del cargo) a la fecha de inicio declarada.
+
+- Necesita al menos 2 adjudicaciones y 50 millones de Gs después de asumir, y que el ritmo mensual se multiplique por 3 o más (o que antes no ganara nada).
+- **alta:** antes no ganaba y después ganó 3 veces o más, con vínculo propio. **media:** antes no ganaba (vínculo de un familiar o menos adjudicaciones), o el ritmo se triplicó con vínculo propio. **baja:** el ritmo se triplicó con vínculo de un familiar.
+- Solo se evalúan los cargos cuyos 12 meses anteriores están enteros dentro del período con datos (percentiles 0,5 % y 99,5 % de las fechas de adjudicación). Con el OCDS de 2024 a 2026 quedan fuera las autoridades que asumieron antes de 2025, como las municipales de 2021 y las nacionales de 2023: cargar el histórico 2011–2023 amplía el detector.
+
+### Límites de D2, D4 y D5
+
+- Solo están quienes presentaron la DJCI, obligatoria desde 2023. Los PEP que no la presentaron, o que no declararon un vínculo, no aparecen.
+- El cruce por razón social pierde a las empresas que la persona declaró con otro nombre (nombre de fantasía, sigla) y puede unir a otra con el mismo nombre. Solo se usan nombres que tiene una sola empresa del grafo y que no son genéricos ("GESTION EMPRESARIAL", "SERVICIOS GENERALES").
+- Los familiares no traen nombre ni cédula en el portal: no se puede saber cuál de los hermanos es.
+- Declarar un vínculo es cumplir la ley, no una falta. La señal es que la empresa gane donde la persona tiene poder de decisión. Un integrante del comité vinculado a un oferente debería haberse excusado: eso es lo primero que hay que verificar.
+
+### D3 · Donante adjudicado (pendiente)
+
+Necesita los aportes a campañas del TSJE, que no responde a accesos automáticos desde la máquina de desarrollo ([FUENTES.md](FUENTES.md)).
+
 ## Primera corrida (2026-12-26, datos 2024–2026)
 
 Grafo: 28.728 licitaciones, 7.461 empresas, 72.385 ofertas. Los tres detectores corren en menos de 2 s.
@@ -289,5 +353,7 @@ Ajustes hechos al ver los resultados:
 - Calibrar los umbrales contra casos públicos conocidos (sanciones de la DNCP, causas judiciales), como prevé la Fase 9.
 - B4 por ítem (precios unitarios).
 - C3: cargar las sanciones reales de la DNCP y comprobar su formato ([FUENTES.md](FUENTES.md)).
-- D1 para sociedades: necesita socios o representantes con cédula (registro de proveedores de la DNCP, Registro Público de Comercio o declaraciones juradas de la Contraloría, Fase 7).
+- D1 para sociedades: necesita socios o representantes con cédula (registro de proveedores de la DNCP o Registro Público de Comercio). La Fase 7 cubre en parte a los funcionarios que declararon su vínculo con una sociedad (D5).
+- D3: aportes de campaña del TSJE.
+- D2: completar la lista de PEP con las autoridades electas del TSJE, para incluir a quienes no presentaron la DJCI.
 - B7 cuenta todas las protestas; varias señales B juntas sobre una misma licitación se combinarán en el puntaje de la Fase 9.

@@ -31,7 +31,7 @@ export interface RelacionNeo4j {
 }
 
 /** Orden de preferencia cuando un nodo tiene varias etiquetas. */
-const TIPOS = ["Alerta", "Licitacion", "Empresa", "Institucion", "Persona", "Contacto", "Direccion", "Adjudicacion", "EntidadPublica", "Sancion"];
+const TIPOS = ["Alerta", "Licitacion", "Empresa", "Institucion", "Persona", "Contacto", "Direccion", "Adjudicacion", "EntidadPublica", "Sancion", "DeclaracionJurada"];
 
 export function tipoDe(labels: string[]): string {
   return TIPOS.find((t) => labels.includes(t)) ?? labels[0] ?? "Nodo";
@@ -53,6 +53,7 @@ export function etiquetaDe(tipo: string, p: Record<string, unknown>): string {
     case "Alerta": return `${p.detector} · ${p.nivel}`;
     case "EntidadPublica": return corto(p.nombre_sfp ?? p.nombre ?? p.codigo);
     case "Sancion": return corto(`${p.tipo_original ?? p.tipo} desde ${p.desde}`);
+    case "DeclaracionJurada": return corto(`${p.tipo ?? "DJ"} ${p.fecha_presentacion ?? ""}`);
     default: return corto(Object.values(p)[0]);
   }
 }
@@ -72,6 +73,8 @@ export function nodoVisor(n: NodoNeo4j): NodoVisor {
   const props = propsPlanas(n.properties);
   // La evidencia de una alerta es JSON en texto: se entrega aparte (/api/alertas/:id), no en cada nodo.
   if (tipo === "Alerta") delete props.evidencia;
+  // Los cargos de una declaración también son JSON en texto: la evidencia de la alerta ya los trae.
+  if (tipo === "DeclaracionJurada") delete props.cargos_json;
   return { id: n.elementId, tipo, etiqueta: etiquetaDe(tipo, props), props };
 }
 
@@ -98,7 +101,7 @@ export function armarSubgrafo(nodos: NodoNeo4j[], relaciones: RelacionNeo4j[]): 
  * Licitaciones que cita la evidencia de una alerta, para dibujarlas en su subgrafo.
  * Los detectores sobre una licitación la citan en `licitacion`; los que abarcan varias
  * (A2, B2, B3, B6, C1, C2) las listan en `licitaciones`, A5 da ejemplos de co-ofertas
- * y C3 y D1 citan las adjudicaciones que coinciden en `coincidencias`.
+ * y C3, D1, D2 y D5 citan las adjudicaciones que coinciden en `coincidencias` (D4 las lista en `licitaciones`).
  */
 export function ocidsDeEvidencia(evidencia: Record<string, unknown>, max = 25): string[] {
   const out = new Set<string>();

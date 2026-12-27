@@ -33,7 +33,7 @@ test("umbrales: mediana", () => {
 test("todos los detectores tienen id único", () => {
   const ids = DETECTORES.map((d) => d.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual(ids, ["A1", "A2", "A5", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "C1", "C2", "C3", "D1"]);
+  assert.deepEqual(ids, ["A1", "A2", "A5", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "C1", "C2", "C3", "D1", "D2", "D4", "D5"]);
 });
 
 // --- B1 ---------------------------------------------------------------------

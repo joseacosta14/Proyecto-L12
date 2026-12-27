@@ -153,14 +153,26 @@ export async function subgrafoAlerta(driver: Driver, id: string, maxNodos = 200)
       RETURN collect(DISTINCT p) + collect(DISTINCT ep) + collect(DISTINCT sa) AS extra,
              collect(DISTINCT rt) + collect(DISTINCT rw) + collect(DISTINCT rp) + collect(DISTINCT rs) AS rextra
     }
+    // D2, D4 y D5: la persona, sus declaraciones juradas y lo que declara sobre las empresas, cargos y comités.
+    CALL (emps, lics) {
+      OPTIONAL MATCH (p:Persona {documento: $documento})-[rp:PRESENTO]->(dj:DeclaracionJurada)
+      WHERE $documento IS NOT NULL
+      OPTIONAL MATCH (dj)-[rv:DECLARA_VINCULO]->(e:Empresa) WHERE e IN emps
+      OPTIONAL MATCH (dj)-[rc:DECLARA_CARGO]->(ic:Institucion)
+      OPTIONAL MATCH (dj)-[rm:DECLARA_COMITE]->(lc:Licitacion) WHERE lc IN lics
+      OPTIONAL MATCH (p)-[rt:ES_TITULAR_DE]->(et:Empresa) WHERE et IN emps
+      RETURN collect(DISTINCT p) + collect(DISTINCT dj) + collect(DISTINCT ic) AS decl,
+             collect(DISTINCT rp) + collect(DISTINCT rv) + collect(DISTINCT rc) + collect(DISTINCT rm) + collect(DISTINCT rt) AS rdecl
+    }
     CALL (lics) {
       UNWIND lics AS l
       MATCH (l)-[:TIENE_ADJUDICACION]->(:Adjudicacion)<-[r:ADJUDICADA_EN]-(g:Empresa)
       RETURN collect({e: elementId(g), l: elementId(l), monto: r.monto}) AS gano, collect(DISTINCT g) AS ganadores
     }
     // Los ganadores van al final: si hay que recortar, se pierden antes que el sujeto o la evidencia.
-    RETURN ([s] + emps + extra + lics + insts + oferentes + xs + ganadores)[0..$max] AS nodos, rconv + rof + rx + rextra AS relaciones, gano`,
-  { id, ocids, detector: alerta.detector, max: neo4j.int(maxNodos), maxOferentes: neo4j.int(30) });
+    RETURN ([s] + emps + extra + decl + lics + insts + oferentes + xs + ganadores)[0..$max] AS nodos,
+           rconv + rof + rx + rextra + rdecl AS relaciones, gano`,
+  { id, ocids, detector: alerta.detector, documento: ["D2", "D4", "D5"].includes(String(alerta.detector)) ? (alerta.evidencia.documento ?? null) : null, max: neo4j.int(maxNodos), maxOferentes: neo4j.int(30) });
   const g = armarSubgrafo(f.nodos.filter(Boolean), [...f.relaciones, ...aristasGano(f.gano)]);
   return { ...g, sujeto: alerta.sujeto?.id ?? null };
 }

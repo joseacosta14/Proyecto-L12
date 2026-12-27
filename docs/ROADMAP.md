@@ -21,9 +21,9 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | 4 | **DNCP – Protestas y reclamos** | Impugnaciones de llamados | Señal de proceso disputado | ✅ vienen en el OCDS (`complaints`, detector B7) |
 | 5 | **SET – Listado de RUC** | RUC, DV, razón social y estado (hoy DNIT; sin fecha de constitución) | Normalizar y verificar empresas | ✅ listado del 2026-12-01 |
 | 6 | **SFP – Nómina de funcionarios** | Funcionarios por entidad, mes y cargo (con cédula) | Conflicto de interés (funcionario = proveedor) | ✅ 2024-01 a 2026-11 |
-| 7 | **Contraloría – Declaraciones juradas** | Bienes y participaciones societarias de funcionarios | Vínculos funcionario-empresa | ❓ |
-| 8 | **TSJE – Autoridades electas y candidatos** | Personas expuestas políticamente (PEP) | Influencia política | ❓ |
-| 9 | **TSJE – Financiamiento político** | Aportantes a campañas y partidos | Donante que luego gana contratos | ❓ |
+| 7 | **Contraloría – Declaraciones juradas** | Declaraciones de intereses (DJCI): cargos, comités, vínculos con empresas propios y de familiares | Vínculos funcionario-empresa, PEP | ✅ DJCI 2023–2026 ([FUENTES.md](FUENTES.md)); bienes y rentas sin usar |
+| 8 | **TSJE – Autoridades electas y candidatos** | Personas expuestas políticamente (PEP) | Influencia política | ❌ el sitio bloquea los accesos automáticos; PEP desde la DJCI |
+| 9 | **TSJE – Financiamiento político** | Aportantes a campañas y partidos | Donante que luego gana contratos | ❌ ídem |
 | 10 | **Ministerio de Hacienda – Ejecución presupuestaria y pagos** | Pagos efectivos a proveedores | Pagado vs adjudicado | ❓ |
 | 11 | **Gaceta Oficial / designaciones** | Nombramientos de autoridades | Fechas de poder vs fechas de adjudicación | ❓ |
 
@@ -35,7 +35,7 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 - `(:Persona)-[:TRABAJA_EN {meses, desde, hasta, cargos, estados}]->(:EntidadPublica)` (SFP) y `(:Institucion)-[:PERTENECE_A]->(:EntidadPublica)` por código PGN y nombre (ver [FUENTES.md](FUENTES.md))
 - `(:Persona)-[:CARGO_ELECTIVO {cargo, partido, periodo}]->(:Organo)` (TSJE)
 - `(:Persona|Empresa)-[:APORTO_A {monto, fecha}]->(:Partido|Candidatura)` (TSJE)
-- `(:Persona)-[:DECLARA_PARTICIPACION]->(:Empresa)` (Contraloría)
+- `(:Persona)-[:PRESENTO]->(:DeclaracionJurada)` con `[:DECLARA_VINCULO]->(:Empresa)`, `[:DECLARA_CARGO]->(:Institucion)` y `[:DECLARA_COMITE]->(:Licitacion)` (Contraloría, ver [FUENTES.md](FUENTES.md))
 - `(:Empresa)-[:SANCIONADA]->(:Sancion {tipo, desde, hasta, resolucion})` (DNCP)
 - `(:Pago)` vinculado a `:Contrato` (Hacienda)
 - Cada nodo y cada relación llevan `fuente` y `fecha_extraccion` para trazabilidad.
@@ -93,7 +93,7 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | 4 | API REST y visor Cytoscape.js | ✅ `npm run api` (ver README) |
 | 5 | Detectores B (proceso y precio), C1 y C2 | ✅ ver [DETECTORES.md](DETECTORES.md); B4 por ítem pendiente; C3 pasa a la Fase 6 |
 | 6 | Fuentes SET, SFP y sanciones; detectores D1 y C3 | ✅ ver [FUENTES.md](FUENTES.md); faltan las sanciones reales (sitio de la DNCP inaccesible) |
-| 7 | Fuentes TSJE y Contraloría; detectores D2 a D5 | |
+| 7 | Fuentes TSJE y Contraloría; detectores D2 a D5 | ✅ Contraloría (DJCI) y detectores D2, D4 y D5, ver [DETECTORES.md](DETECTORES.md); TSJE bloqueado, D3 pendiente |
 | 8 | GDS: comunidades, centralidad, rotación (A3, A4, A6) | |
 | 9 | Puntaje de riesgo explicable, calibración y reportes por licitación | |
 | 10 | Generalización del core para otros dominios (AML) | |

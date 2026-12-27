@@ -1,4 +1,4 @@
-# Fuentes además del OCDS (Fase 6)
+# Fuentes además del OCDS (Fases 6 y 7)
 
 Cada fuente entra al grafo por su propio script de carga. Todas son idempotentes, guardan su `fuente` y su fecha de carga, y **solo cruzan con lo que ya está en el grafo**: no se guardan los dos millones de contribuyentes de la SET ni la nómina pública completa.
 
@@ -7,6 +7,8 @@ Cada fuente entra al grafo por su propio script de carga. Todas son idempotentes
 | DNIT (ex SET): listado de RUC | `npm run ingest:set` | Razón social oficial, estado del RUC y verificación del DV | ✅ listado del 2026-12-01 |
 | SFP: nómina de funcionarios | `npm run ingest:sfp` | Quién figura en la nómina de qué entidad, qué mes y con qué cargo | ✅ 2024-01 a 2026-11 |
 | DNCP: proveedores sancionados | `npm run ingest:sanciones` | Inhabilitaciones y amonestaciones con sus fechas | ⏳ el sitio de la DNCP no responde desde la máquina de desarrollo |
+| Contraloría: declaraciones juradas de intereses (DJCI) | `npm run descargar:djci` y `npm run ingest:djci` | Cargos públicos con fechas, comités de evaluación, vínculos con empresas propios y de familiares | ✅ 2023 a 2026-12 |
+| TSJE: autoridades electas y financiamiento político | — | PEP electos, aportes de campaña | ❌ el sitio bloquea los accesos automáticos |
 
 ## DNIT (ex SET): listado de RUC
 
@@ -83,3 +85,51 @@ Mientras tanto, `npm run ingest:sanciones -- archivo.csv` carga un CSV exportado
 En el grafo: `(:Empresa)-[:SANCIONADA]->(:Sancion {tipo, tipo_original, desde, hasta, resolucion, motivo, fuente})`. Las filas con fechas inválidas se informan y no se cargan.
 
 **Pendiente:** el formato real del buscador de la DNCP no se pudo ver. Cuando se tenga acceso, comprobar que sus columnas coinciden con los nombres aceptados (o agregarlos a `ALIAS`) y, si el buscador tiene API, bajar las sanciones directamente.
+
+## Contraloría: declaraciones juradas de intereses (DJCI)
+
+- **Origen:** [Portal de declaraciones juradas](https://portaldjbr.contraloria.gov.py/portaldjbr) de la Contraloría General de la República. El portal es una aplicación web que consulta una API JSON pública (la misma que usa la página): `…/portal-djbr/api/consultas/declaraciones-djci` lista las declaraciones (50 por página, con id, cédula, nombre y período) y `…/djci-descargarjson/<id>` devuelve cada una. `…/djci-descargarpdf/<id>` es el PDF oficial, que es el enlace que muestran las alertas.
+- **Qué es:** la declaración jurada de intereses de la Ley 7089/2023 (modificada por la Ley 7236/2024), que presentan los funcionarios al asumir, al actualizar y al dejar el cargo, y también quienes integran comités de evaluación o administran contratos. Hay unas 34.600 (2023 a 2026-12).
+- **Descarga:** `npm run descargar:djci` baja el índice y después cada declaración a `data/raw/contraloria/djci/<id>.json`. Va de a dos pedidos con una pausa de 300 ms (unas 2 horas y media para todo) y es reanudable: se puede cortar y volver a correr.
+- **Contenido de cada declaración** (secciones de la ley):
+
+| Sección | Qué trae | Uso |
+|---|---|---|
+| Datos del declarante | Cédula, nombre, motivo, fecha | Cruce por cédula con los proveedores persona física |
+| A · Familiares | Parentesco y dónde trabaja cada uno (sector, entidad, ocupación). **Nombre y cédula ocultos** | Vínculos de familiares con empresas privadas |
+| B · Cargos en personas jurídicas | Entidad, cargo, fechas | Vínculos propios (presidente, socio…) |
+| C · Cargos públicos | Institución, cargo, fechas, acto administrativo, observación | PEP, cargos en la institución que contrata, comités |
+| D · Contratos de trabajo o servicios | Contratante, cargo, fechas | Vínculos propios (accionista, empleado…) |
+| E · Actividades independientes | Para quién, actividad, fechas | Vínculos propios de servicios |
+
+- **Trampas vistas en los datos:**
+  - El portal **oculta los RUC** de las empresas declaradas (`******`). El cruce es por razón social: sin la forma jurídica ("S.R.L.", "SOCIEDAD ANONIMA"…), exacta, que la tenga **una sola** empresa del grafo y que no sea genérica. No se cruzan las empresas de personas físicas (su razón social es un nombre de persona).
+  - Los administradores de contratos ponen en "institución" al **proveedor** del contrato que administran y aclaran "EN REPRESENTACION DE PETROPAR". La carga toma la institución de la aclaración; ese proveedor no se toma como vínculo.
+  - Los integrantes de comités de evaluación citan el llamado en la observación ("… ID 468444"). La carga lo une a la `:Licitacion` por `id_llamado`.
+  - Mucha gente declara su cargo público también en las secciones B o D. Si la entidad nombra una institución y no una empresa, cuenta como cargo.
+  - "NINGUNO", "0", "PROPIO", "COMERCIANTE" y parecidos se descartan.
+  - La institución declarada es texto libre ("MSPBS", "IPS", "GOBERNACION DE ÑEEMBUCU", "MINISTERIO DE SALUD"). Se une a la institución de la DNCP por sigla, por el mismo nombre o por un nombre corto contenido en el oficial y del mismo tipo (ministerio, municipalidad…), solo si hay una única candidata. Un cargo en la Corte Suprema cuenta para todas sus unidades.
+- **Condiciones de uso:** el portal publica la información bajo la licencia del Decreto 4064 (Ley 5282/2014, acceso a la información pública) y recuerda que la Ley 5189/2014 **prohíbe el uso comercial** de los datos publicados. Hay que citar a la Contraloría como fuente.
+- **Lo que no se guarda:** fecha de nacimiento, teléfono, correo, domicilio, título, estado civil ni los nombres de los familiares (solo el parentesco). Los JSON completos quedan solo en `data/raw/`, que no se sube al repositorio.
+- **Qué entra al grafo:** solo las declaraciones de personas que ya están en el grafo (proveedores persona física) o que declaran un vínculo con una empresa del grafo.
+  - `(:Persona {documento, nombre_djci, pep_djci})-[:PRESENTO]->(:DeclaracionJurada {id: "DJCI-<id>", motivo, fecha_presentacion, url, pep, cargos_pep, cargos_json})`
+  - `(:DeclaracionJurada)-[:DECLARA_VINCULO {seccion, rol, rol_tipo, parentesco, desde, hasta, nombre_declarado, palabras}]->(:Empresa)`
+  - `(:DeclaracionJurada)-[:DECLARA_CARGO {cargo, desde, hasta, pep, contrataciones}]->(:Institucion)`
+  - `(:DeclaracionJurada)-[:DECLARA_COMITE {cargo, desde, hasta}]->(:Licitacion)`
+  - `cargos_json` guarda todos los cargos (también los de instituciones que no se pudieron unir), con las instituciones de la DNCP de cada uno.
+- **Recarga:** cada corrida de `ingest:djci` borra lo de la DJCI y lo vuelve a crear. Si se cargan nuevos años del OCDS, hay que volver a correrla.
+
+```bash
+npm run descargar:djci            # unas 2 h y media la primera vez; reanudable
+npm run ingest:djci
+npm run detect -- --solo D2,D4,D5
+```
+
+La Contraloría también publica las declaraciones juradas de **bienes y rentas** (`declaraciones-djb`, 1,87 millones desde los años 90, muchas solo en PDF escaneado). Traen patrimonio, ingresos y la institución del cargo, no vínculos con empresas: no se usan por ahora.
+
+## TSJE: autoridades electas y financiamiento político
+
+`tsje.gov.py` responde 403 (firewall de Sucuri) a los accesos automáticos desde la máquina de desarrollo, y los subdominios de datos no responden. No se intentó esquivar el bloqueo. Mientras tanto, D2 toma el carácter de PEP del cargo que cada persona declaró en su DJCI, y D3 (donante adjudicado) queda pendiente. Cuando se tenga acceso (o archivos bajados desde otra red), hay que cargar:
+
+- autoridades electas y sus períodos, para completar la lista de PEP con quienes no presentaron la DJCI;
+- aportes a campañas y partidos (rendición de cuentas de la financiación política), para D3.

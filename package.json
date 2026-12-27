@@ -16,7 +16,9 @@
     "detect": "tsx scripts/detectar.ts",
     "api": "tsx scripts/api.ts",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
-    "stats": "tsx scripts/stats.ts"
+    "stats": "tsx scripts/stats.ts",
+    "descargar:djci": "tsx scripts/descargar-djci.ts",
+    "ingest:djci": "tsx scripts/ingest-djci.ts"
   },
   "engines": {
     "node": ">=20"
