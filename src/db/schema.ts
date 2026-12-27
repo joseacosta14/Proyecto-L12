@@ -12,6 +12,7 @@ export const CONSTRAINTS: string[] = [
   // Completan el modelo
   "CREATE CONSTRAINT adjudicacion_id IF NOT EXISTS FOR (a:Adjudicacion) REQUIRE a.id_adjudicacion IS UNIQUE",
   "CREATE CONSTRAINT persona_documento IF NOT EXISTS FOR (p:Persona) REQUIRE p.documento IS UNIQUE",
+  "CREATE CONSTRAINT alerta_id IF NOT EXISTS FOR (a:Alerta) REQUIRE a.id IS UNIQUE",
   "CREATE CONSTRAINT contacto_tipo_valor IF NOT EXISTS FOR (c:Contacto) REQUIRE (c.tipo, c.valor) IS UNIQUE",
 ];
 
@@ -20,6 +21,7 @@ export const INDEXES: string[] = [
   "CREATE INDEX licitacion_estado IF NOT EXISTS FOR (l:Licitacion) ON (l.estado)",
   "CREATE INDEX licitacion_id_llamado IF NOT EXISTS FOR (l:Licitacion) ON (l.id_llamado)",
   "CREATE INDEX adjudicacion_fecha IF NOT EXISTS FOR (a:Adjudicacion) ON (a.fecha_adjudicacion)",
+  "CREATE INDEX alerta_detector IF NOT EXISTS FOR (a:Alerta) ON (a.detector, a.nivel)",
   "CREATE INDEX persona_nombre IF NOT EXISTS FOR (p:Persona) ON (p.nombre_normalizado)",
   // Búsqueda por texto libre para el visualizador
   "CREATE FULLTEXT INDEX busqueda_nombres IF NOT EXISTS FOR (n:Empresa|Persona|Institucion) ON EACH [n.razon_social, n.nombre_normalizado, n.nombre]",

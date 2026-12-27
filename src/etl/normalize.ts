@@ -58,6 +58,17 @@ export function normalizePhones(s: string | null | undefined): string[] {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RELLENO_LOCAL = new Set(["notiene", "no.tiene", "sincorreo", "sin.correo", "noaplica", "ninguno", "sinemail", "correo", "email", "xxx"]);
+
+/**
+ * Emails de relleno ("a@b.com", "g@g.com", "notiene@…"): los cargan quienes no tienen
+ * correo y no deben vincular empresas entre sí.
+ */
+export function esEmailDeRelleno(e: string): boolean {
+  const [local, dominio = ""] = e.split("@");
+  if (local.length <= 1 && dominio.split(".")[0].length <= 1) return true;
+  return EMAIL_RELLENO_LOCAL.has(local);
+}
 
 /** Emails en minúsculas y validados. Un campo puede traer varios separados por ; , o espacios. */
 export function normalizeEmails(s: string | null | undefined): string[] {
@@ -65,7 +76,7 @@ export function normalizeEmails(s: string | null | undefined): string[] {
   const out = new Set<string>();
   for (const p of s.toLowerCase().split(/[\s;,/]+/)) {
     const e = p.trim().replace(/^mailto:/, "").replace(/[.]+$/, "");
-    if (EMAIL_RE.test(e)) out.add(e);
+    if (EMAIL_RE.test(e) && !esEmailDeRelleno(e)) out.add(e);
   }
   return [...out];
 }
@@ -108,6 +119,8 @@ export function normalizeAddress(s: string | null | undefined): string | null {
   for (const [re, rep] of ABREVIATURAS) t = t.replace(re, rep);
   t = t.replace(/\s+/g, " ").trim();
   if (DIRECCIONES_VACIAS.has(t) || t.replace(/[^a-z]/g, "").length < 6) return null;
+  // Sin número y con menos de 3 palabras suele ser solo una ciudad o un barrio ("coronel oviedo", "pettirossi").
+  if (!/\d/.test(t) && t.split(" ").length < 3) return null;
   return t;
 }
 

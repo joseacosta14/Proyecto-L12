@@ -15,7 +15,7 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 
 | # | Fuente | Qué aporta | Uso principal | Estado |
 |---|---|---|---|---|
-| 1 | **DNCP – OCDS** (vía OCP Data Registry) | Llamados, ofertas, adjudicaciones, contratos, enmiendas, partes | Núcleo del grafo | ✅ 2026 |
+| 1 | **DNCP – OCDS** (vía OCP Data Registry) | Llamados, ofertas, adjudicaciones, contratos, enmiendas, partes | Núcleo del grafo | ✅ 2024–2026 |
 | 2 | **DNCP – Proveedores (SIPE)** | Registro de proveedores, posiblemente representantes y socios | `:Persona`-`:Empresa` | ❓ |
 | 3 | **DNCP – Sanciones** | Proveedores inhabilitados o amonestados | Adjudicación a sancionados | ❓ |
 | 4 | **DNCP – Protestas y reclamos** | Impugnaciones de llamados | Señal de proceso disputado | ❓ |
@@ -88,8 +88,8 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Infraestructura: Neo4j + APOC + GDS, esquema e índices | ✅ |
-| 2 | ETL OCDS: parser, normalización, carga idempotente, descarga masiva histórica | ✅ 2026 cargado; falta el histórico 2011–2025 |
-| 3 | Detectores A1, A2, A5 (los de claude.md) | 🔜 |
+| 2 | ETL OCDS: parser, normalización, carga idempotente, descarga masiva histórica | ✅ 2024–2026 cargados; falta el histórico 2011–2023 |
+| 3 | Detectores A1, A2, A5 (los de claude.md) | ✅ ver [DETECTORES.md](DETECTORES.md) |
 | 4 | API REST y visor Cytoscape.js | |
 | 5 | Detectores B (proceso y precio), C1 a C3 | |
 | 6 | Fuentes SET, SFP y sanciones; detectores D1 y C3 | |

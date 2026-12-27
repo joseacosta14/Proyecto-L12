@@ -4,3 +4,4 @@ dist/
 data/raw/
 data/neo4j/
 *.log
+data/alertas/

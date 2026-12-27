@@ -33,7 +33,7 @@ test("teléfonos: los formatos reales de la DNCP coinciden", () => {
 
 test("emails: minúsculas, varios por campo, inválidos fuera", () => {
   assert.deepEqual(normalizeEmails("Licitaciones@Empresa.com.py"), ["licitaciones@empresa.com.py"]);
-  assert.deepEqual(normalizeEmails("a@x.com; b@y.com.py"), ["a@x.com", "b@y.com.py"]);
+  assert.deepEqual(normalizeEmails("ana@x.com; b@empresa.com.py"), ["ana@x.com", "b@empresa.com.py"]);
   assert.deepEqual(normalizeEmails("no tiene"), []);
 });
 
@@ -43,10 +43,12 @@ test("direcciones: abreviaturas y puntuación no impiden coincidir", () => {
   assert.equal(a, b);
   assert.equal(hashAddress(a!, "Asunción"), hashAddress(b!, "ASUNCION"));
   assert.equal(normalizeAddress("Paraíso N° 999 esq. Yuasy'y."), normalizeAddress("paraiso 999 esquina yuasyy"));
+  // Sin número pero con calles: sí identifica un lugar.
+  assert.equal(normalizeAddress("De la Conquista c/ Ruiz Díaz de Guzmán"), "de la conquista casi ruiz diaz de guzman");
 });
 
 test("direcciones genéricas no generan nodo", () => {
-  for (const d of ["", "No aplica.-", "S/D", "Paraguay", "Asunción", "x", "1234"]) {
+  for (const d of ["", "No aplica.-", "S/D", "Paraguay", "Asunción", "x", "1234", "Coronel Oviedo", "Santa Rita", "Pettirossi"]) {
     assert.equal(normalizeAddress(d), null, d);
   }
 });

@@ -32,6 +32,16 @@ npm run stats
 
 La ingesta es idempotente: se puede repetir sin duplicar datos. Opciones: `--limit N` (solo los primeros N registros) y `--lote N` (registros por transacción, por defecto 200).
 
+## Detectar señales de riesgo
+
+```bash
+npm run detect                    # todos los detectores
+npm run detect -- --solo A1,A5    # solo algunos
+npm run detect -- --sin-guardar   # sin escribir (:Alerta) en el grafo
+```
+
+Cada corrida deja un reporte JSON en `data/alertas/` y reemplaza los nodos `(:Alerta)` del detector, vinculados con `[:SENALA]` al nodo sobre el que recaen y con `[:INVOLUCRA]` a las empresas de la evidencia. Cada alerta trae su nivel (alta, media, baja), los motivos de ese nivel en texto y los datos que la activan. Detalle de cada detector: [docs/DETECTORES.md](docs/DETECTORES.md).
+
 ## Tests
 
 ```bash

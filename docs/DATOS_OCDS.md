@@ -43,7 +43,7 @@ Fuente: [OCP Data Registry, publicación 63](https://data.open-contracting.org/e
 - **Quién ofertó** = `tender.tenderers` ∪ `bids.details[].tenderers` ∪ adjudicados.
 - **Monto en `ADJUDICADA_EN`:** solo cuando la adjudicación tiene un único proveedor. Si son varios, no se conoce el reparto.
 - **Agrupaciones:** `tipo_persona = 'consorcio'` incluye consorcios y coaseguros (detectados por nombre, aunque la DNCP los clasifique como S.A.). **Comparten email y dirección con sus miembros de forma legítima**: en la carga de 2026, 51 de los 88 pares de oferentes vinculados en una misma licitación involucran una agrupación. Los detectores deben separarlos.
-- **Contactos genéricos:** direcciones vacías o genéricas ("No aplica", "S/D", "Asunción") no crean nodo `:Direccion`. Los teléfonos con dígitos repetidos o de largo imposible se descartan.
+- **Contactos genéricos:** direcciones vacías o genéricas ("No aplica", "S/D", "Asunción") no crean nodo `:Direccion`. Los teléfonos con dígitos repetidos o de largo imposible se descartan. Los emails de relleno (`a@b.com`, `g@g.com`, `notiene@…`) también: en 2026 vinculaban personas físicas sin relación entre sí.
 - **`contactPoint.name`** se guarda como `Empresa.contacto_nombre` (pista), **no** como `:Persona`, porque no tiene documento.
 - **`:Persona`** solo se crea con documento: hoy, los titulares de RUC de persona física (`ES_TITULAR_DE`).
 
@@ -66,3 +66,7 @@ Fuente: [OCP Data Registry, publicación 63](https://data.open-contracting.org/e
 | Relaciones `OFERTO_EN` | 14.598 |
 
 La carga de 2026 tarda unos 15 s y es idempotente: dos corridas seguidas dan conteos idénticos.
+
+## Carga 2024–2026
+
+`2025.jsonl.gz` (182 MB, 10.876 registros) y `2024.jsonl.gz` (186 MB, 12.470 registros) tardan unos 25 s cada uno. Los tres años juntos suman 28.728 licitaciones, 7.461 empresas, 449 instituciones, 67.886 adjudicaciones y 72.385 relaciones `OFERTO_EN`. Hay más licitaciones que registros porque cada archivo trae procesos actualizados ese año, aunque se publicaran antes.
