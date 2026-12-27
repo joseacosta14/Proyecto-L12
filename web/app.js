@@ -37,7 +37,7 @@ const VISOR = {
     titulo: "Señales de riesgo en contrataciones públicas",
     pagina: "Motor de grafos · Señales de riesgo en contrataciones (DNCP)",
     tipos: ["Licitacion", "Empresa", "Institucion", "Persona", "Contacto", "Direccion", "EntidadPublica", "Sancion", "DeclaracionJurada"],
-    aristas: "— ganó (verde) · - - comparte (naranja)",
+    aristas: "— ganó (verde) · — ofertó (gris) · - - comparte (naranja) · borde rojo: empresa señalada",
     buscar: "Buscar empresa, institución, RUC u OCID",
     filtro: "Texto del título o RUC",
     familias: { A: "competencia", B: "proceso y precio", C: "proveedor", D: "conflicto de interés" },
@@ -121,25 +121,35 @@ const cy = cytoscape({
       selector: "node",
       style: {
         "background-color": (n) => COLORES[n.data("tipo")] ?? "#999",
-        label: "data(etiqueta)",
-        "font-size": 9,
+        label: (n) => etiquetaCorta(n.data("etiqueta")),
+        "font-size": 12,
         color: "#1d232b",
         "text-valign": "bottom",
         "text-margin-y": 4,
-        "text-wrap": "ellipsis",
-        "text-max-width": 130,
+        "text-wrap": "wrap",
+        "text-max-width": 150,
         "text-background-color": "#fff",
-        "text-background-opacity": 0.75,
-        "text-background-padding": 1,
+        "text-background-opacity": 0.9,
+        "text-background-padding": 2,
+        "text-background-shape": "round-rectangle",
+        "min-zoomed-font-size": 0,
         width: 22,
         height: 22,
       },
     },
+    // Disposición en estrella: cada etiqueta va en su propia fila, hacia afuera, sin pisarse.
+    { selector: "node.izq", style: { "text-halign": "left", "text-valign": "center", "text-margin-x": -6, "text-margin-y": 0, "text-wrap": "ellipsis", "text-max-width": 290 } },
+    { selector: "node.der", style: { "text-halign": "right", "text-valign": "center", "text-margin-x": 6, "text-margin-y": 0, "text-wrap": "ellipsis", "text-max-width": 290 } },
+    { selector: "node.arriba", style: { "text-valign": "top", "text-margin-y": -4, "text-max-width": 260 } },
     { selector: "node[tipo = 'Licitacion']", style: { shape: "round-rectangle", width: 26, height: 18 } },
     { selector: "node[tipo = 'Institucion']", style: { shape: "hexagon", width: 28, height: 28 } },
     { selector: "node[tipo = 'Contacto'], node[tipo = 'Direccion']", style: { shape: "diamond", width: 18, height: 18 } },
     { selector: "node.sujeto", style: { "border-width": 4, "border-color": "#c62828", width: 32, height: 32 } },
     { selector: "node:selected", style: { "border-width": 3, "border-color": "#111" } },
+    { selector: "node.sujeto", style: { "font-weight": 600, "text-max-width": 240 } },
+    { selector: "node.senalada", style: { "border-width": 3, "border-color": "#c62828", color: "#a31515", "font-weight": 600 } },
+    { selector: ".tenue", style: { opacity: 0.18 } },
+    { selector: "node.foco", style: { "z-index": 20, "text-background-opacity": 1 } },
     {
       selector: "edge",
       style: {
@@ -149,15 +159,23 @@ const cy = cytoscape({
         "target-arrow-shape": "triangle",
         "arrow-scale": 0.7,
         "curve-style": "bezier",
-        label: (e) => {
-          const n = e.data("props")?.movimientos;
-          return `${ARISTAS[e.data("tipo")] ?? e.data("tipo")}${n > 1 ? ` ×${n}` : ""}`;
-        },
-        "font-size": 7,
+        label: "",
+        "font-size": 10,
         color: "#5d6875",
         "text-rotation": "autorotate",
         "text-background-color": "#fff",
         "text-background-opacity": 0.8,
+      },
+    },
+    {
+      // El rótulo de la arista solo aparece al pasar el mouse o con pocos nodos, para no tapar los nombres.
+      selector: "edge.rotulo",
+      style: {
+        label: (e) => {
+          const n = e.data("props")?.movimientos;
+          return `${ARISTAS[e.data("tipo")] ?? e.data("tipo")}${n > 1 ? ` ×${n}` : ""}`;
+        },
+        "z-index": 15,
       },
     },
     { selector: "edge[tipo = 'GANO']", style: { "line-color": "#0f9d76", "target-arrow-color": "#0f9d76", width: 2.5 } },
@@ -199,13 +217,105 @@ function agregarSubgrafo({ nodos, aristas }, { reemplazar = false, sujeto = null
   if (nuevos.length) reordenar();
 }
 
+/** Acorta formas societarias largas para que el nombre entre en la etiqueta (el nombre completo queda en el panel). */
+function etiquetaCorta(t) {
+  return String(t ?? "")
+    .replace(/\s+/g, " ").trim()
+    .replace(/\bSOCIEDAD AN[OÓ]NIMA\b/gi, "S.A.")
+    .replace(/\bSOCIEDAD DE RESPONSABILIDAD LIMITADA\b/gi, "S.R.L.")
+    .replace(/\bCOMERCIAL E INDUSTRIAL\b/gi, "C. e I.");
+}
+
+const ORDEN_TIPO = { Institucion: 0, Licitacion: 1, Empresa: 2, Persona: 3, EntidadPublica: 4, Sancion: 5, DeclaracionJurada: 6, Contacto: 7, Direccion: 8 };
+
+/**
+ * Si el grafo es una estrella (un nodo central unido a todos los demás, como el vecindario de una
+ * licitación), devuelve ese nodo; si no, null.
+ */
+function centroEstrella() {
+  const nodos = cy.nodes();
+  if (nodos.length < 6) return null;
+  const sujeto = cy.nodes(".sujeto");
+  const centro = sujeto.nonempty() ? sujeto[0] : nodos.max((n) => n.degree(false)).ele;
+  const vecinos = centro.neighborhood("node").length;
+  return vecinos === nodos.length - 1 ? centro : null;
+}
+
+/**
+ * Estrella legible: el centro al medio, la institución arriba y el resto en dos columnas
+ * curvas (izquierda y derecha) con las etiquetas hacia afuera, una por fila.
+ */
+function disposicionEstrella(centro) {
+  const FILA = 30, ANCHO = 170;
+  cy.nodes().removeClass("izq der arriba");
+  const hojas = centro.neighborhood("node").sort((a, b) => {
+    const t = (ORDEN_TIPO[a.data("tipo")] ?? 9) - (ORDEN_TIPO[b.data("tipo")] ?? 9);
+    if (t) return t;
+    // Primero las que ganaron (arista GANO con el centro), después el resto; dentro, por nombre.
+    const g = (n) => (n.edgesWith(centro).some((e) => e.data("tipo") === "GANO") ? 0 : 1);
+    return g(a) - g(b) || String(a.data("etiqueta")).localeCompare(String(b.data("etiqueta")), "es");
+  });
+  const arriba = hojas.filter((n) => n.data("tipo") === "Institucion").slice(0, 1);
+  const resto = hojas.filter((n) => !arriba.includes(n));
+  const filas = Math.ceil(resto.length / 2);
+  const radioY = ((filas - 1) / 2) * FILA + FILA;
+  const pos = new Map([[centro.id(), { x: 0, y: 0 }]]);
+  resto.forEach((n, i) => {
+    const lado = i < filas ? -1 : 1;
+    const k = i < filas ? i : i - filas;
+    const y = (k - (filas - 1) / 2) * FILA;
+    const x = lado * (60 + ANCHO * Math.sqrt(Math.max(0, 1 - (y / radioY) ** 2)));
+    pos.set(n.id(), { x, y });
+    n.addClass(lado < 0 ? "izq" : "der");
+  });
+  arriba.forEach((n) => { pos.set(n.id(), { x: 0, y: -radioY - FILA * 1.5 }); n.addClass("arriba"); });
+  cy.layout({ name: "preset", positions: (n) => pos.get(n.id()), padding: 20, fit: true }).run();
+}
+
 function reordenar() {
-  cy.layout({
-    name: "cose", animate: false, nodeRepulsion: () => 9000, idealEdgeLength: () => 90,
-    nodeOverlap: 12, padding: 30, randomize: false,
-    // Con pocos nodos el ajuste automático amplía demasiado: se limita el zoom.
-    stop: () => { if (cy.zoom() > 1.2) { cy.zoom(1.2); cy.center(); } },
-  }).run();
+  const centro = centroEstrella();
+  if (centro) disposicionEstrella(centro);
+  else {
+    cy.nodes().removeClass("izq der arriba");
+    cy.layout({
+      name: "cose", animate: false, nodeRepulsion: () => 30000, idealEdgeLength: () => 110,
+      nodeOverlap: 20, padding: 30, randomize: false, nodeDimensionsIncludeLabels: true,
+      componentSpacing: 80,
+    }).run();
+  }
+  // Con pocos nodos el ajuste automático amplía demasiado: se limita el zoom.
+  if (cy.zoom() > 1.2) { cy.zoom(1.2); cy.center(); }
+  cy.edges().toggleClass("rotulo", cy.edges().length <= 12);
+}
+
+// Al pasar el mouse por un nodo se resaltan él y sus vecinos, con los rótulos de sus aristas.
+cy.on("mouseover", "node", (ev) => {
+  const n = ev.target;
+  cy.elements().addClass("tenue");
+  n.closedNeighborhood().removeClass("tenue").addClass("foco");
+  n.connectedEdges().addClass("rotulo");
+});
+cy.on("mouseout", "node", () => {
+  cy.elements().removeClass("tenue foco");
+  cy.edges().toggleClass("rotulo", cy.edges().length <= 12);
+  if (focoHallazgo) resaltar(focoHallazgo);
+});
+cy.on("mouseover", "edge", (ev) => ev.target.addClass("rotulo"));
+cy.on("mouseout", "edge", (ev) => { if (cy.edges().length > 12) ev.target.removeClass("rotulo"); });
+
+let focoHallazgo = null; // elementIds que destaca la señal elegida en el panel
+
+/** Destaca en el grafo los nodos de una señal y atenúa el resto; con null, vuelve a mostrar todo. */
+function resaltar(ids) {
+  focoHallazgo = ids;
+  cy.elements().removeClass("tenue foco");
+  if (!ids?.length) return;
+  const nodos = cy.collection(ids.map((id) => cy.getElementById(id)).filter((n) => n.nonempty()));
+  if (nodos.empty()) return;
+  const sujeto = cy.nodes(".sujeto");
+  const visibles = nodos.union(sujeto).union(nodos.edgesWith(sujeto));
+  cy.elements().not(visibles).addClass("tenue");
+  visibles.nodes().addClass("foco");
 }
 
 function leyenda() {
@@ -281,7 +391,7 @@ $("siguiente").addEventListener("click", () => { estado.desde += POR_PAGINA; car
 $("reordenar").addEventListener("click", reordenar);
 $("limpiar").addEventListener("click", limpiarGrafo);
 
-function limpiarGrafo() { cy.elements().remove(); $("vacio").hidden = false; }
+function limpiarGrafo() { cy.elements().remove(); resaltar(null); $("vacio").hidden = false; }
 
 // --- Detalle de una alerta -------------------------------------------------------
 
@@ -670,26 +780,104 @@ async function verRiesgo(ocid) {
   try {
     const r = await api(`/api/licitaciones/${encodeURIComponent(ocid)}/riesgo`);
     cy.elements().remove();
+    resaltar(null);
     const v = await expandir(r.licitacion.elementId);
     cy.getElementById(r.licitacion.elementId).addClass("sujeto");
-    ponerDetalle(detalleRiesgo(r));
+    reordenar();
+    // Empresas que nombra cada señal que suma: se marcan en el grafo y en el panel.
+    const empresas = {};
+    await Promise.all(r.desglose.filter((x) => x.estado === "suma").map(async (x) => {
+      try { empresas[x.alerta] = (await api(`/api/alertas/${encodeURIComponent(x.alerta)}`)).empresas ?? []; } catch { empresas[x.alerta] = []; }
+    }));
+    // Solo las señales que apuntan a pocas empresas (B7, por ejemplo, nombra a todas las adjudicadas).
+    for (const lista of Object.values(empresas)) if (lista.length <= 6) for (const e of lista) cy.getElementById(e.elementId).addClass("senalada");
+    ponerDetalle(detalleRiesgo(r, empresas));
     avisoVecinos(v);
   } catch (e) { mostrarError(e); }
 }
 
-function detalleRiesgo(r) {
+/** Nombre corto del detector (de /api/dominios). */
+function nombreDetector(id) {
+  return dominios[dom]?.detectores?.find((d) => d.id === id)?.nombre ?? id;
+}
+
+/** El título de la alerta repite el de la licitación; en el reporte del caso sobra. */
+function tituloSinLicitacion(titulo, l) {
+  const t = String(titulo ?? "");
+  const lic = String(l.titulo ?? "").trim();
+  if (!lic || !t.includes(lic)) return t;
+  return t.replace(lic, "").replace(/\s+(en|de|del)\s*$/i, "").replace(/\s+$/, "").trim() || t;
+}
+
+/** Los motivos que son advertencias metodológicas («verificar», «puede») se muestran aparte, en gris. */
+const esSalvedad = (m) => /verificar|puede abarcar|comparar con el pliego|el resultado de cada|se unieron por/i.test(m);
+
+/** Una tarjeta por señal: qué se encontró, a quién afecta y cuántos puntos aporta. */
+function tarjetaHallazgo(x, l, empresas) {
+  const suma = x.estado === "suma";
+  const ids = (empresas ?? []).map((e) => e.elementId);
+  const hechos = x.motivos.filter((m) => !esSalvedad(m));
+  const salvedades = x.motivos.filter(esSalvedad);
+  const tarjeta = el("article", { class: `hallazgo ${x.nivel}${suma ? "" : " no-suma"}` },
+    el("header", {},
+      nivel(x.nivel),
+      el("strong", {}, `${x.detector} · ${nombreDetector(x.detector)}`),
+      el("span", { class: "pts" }, suma ? `+${x.puntos}` : `0 · ${ESTADOS[x.estado] ?? x.estado}`)),
+    el("p", { class: "que" }, tituloSinLicitacion(x.titulo, l)),
+    el("ul", {}, hechos.map((m) => el("li", {}, m))),
+    ids.length && ids.length <= 6
+      ? el("p", { class: "quienes" }, "Involucra a: ", empresas.map((e, i) => [i ? ", " : "",
+        el("span", { class: "enlace-alerta", onclick: (ev) => { ev.stopPropagation(); verNodo(e.elementId); } }, e.razon_social ?? e.ruc)]))
+      : ids.length ? el("p", { class: "quienes" }, `Involucra a ${ids.length} empresas (resaltadas en el grafo).`) : null,
+    salvedades.length ? el("p", { class: "salvedad" }, salvedades.join(" ")) : null,
+    el("footer", {},
+      el("small", {}, x.explicacion),
+      el("button", { class: "boton", type: "button", onclick: (ev) => { ev.stopPropagation(); verAlerta(x.alerta); } }, "Evidencia completa")),
+  );
+  if (ids.length) {
+    tarjeta.classList.add("con-foco");
+    tarjeta.title = "Clic para resaltar en el grafo";
+    tarjeta.addEventListener("click", () => {
+      const activa = tarjeta.classList.toggle("activa");
+      for (const t of tarjeta.parentElement.children) if (t !== tarjeta) t.classList.remove("activa");
+      resaltar(activa ? ids : null);
+    });
+  }
+  return tarjeta;
+}
+
+/** Una línea por señal que suma, en lenguaje llano: lo que se ve sin abrir nada. */
+function resumenHallazgos(r) {
+  const suman = r.desglose.filter((x) => x.estado === "suma");
+  if (!suman.length) return null;
+  return el("div", { class: "resumen-caso" },
+    el("p", {}, el("strong", {}, `Por qué tiene ${r.puntaje} puntos:`)),
+    el("ol", {}, suman.map((x) => {
+      const hecho = x.motivos.filter((m) => !esSalvedad(m));
+      // El primer motivo suele ser la regla general; el segundo, el caso concreto.
+      // Se salta si no nombra a nadie (palabra en mayúsculas) ni da un monto o porcentaje.
+      const general = (m) => !/[A-ZÁÉÍÓÚÑ]{3,}/.test(m) && !/Gs|%/.test(m);
+      const concreto = hecho.length > 1 && general(hecho[0]) ? hecho[1] : hecho[0];
+      return el("li", {}, el("strong", {}, `${nombreDetector(x.detector)} (+${x.puntos}): `), concreto ?? tituloSinLicitacion(x.titulo, r.licitacion));
+    })));
+}
+
+function detalleRiesgo(r, empresas = {}) {
   const l = r.licitacion;
-  const fila = filaDesglose;
   return [
     el("h2", {}, el("span", { class: "puntos" }, r.puntaje), l.titulo ?? l.ocid),
     el("p", { class: "aviso" }, r.aviso),
     el("p", {}, r.puntaje > 0
       ? `Puesto ${fmtNum(r.posicion)} de ${fmtNum(r.total_con_puntaje)}. Señales de ${plural(r.familias.length, "familia", "familias")}: ${r.familias.map((f) => `${f} (${familia(f)})`).join(", ")}.`
       : "Ninguna señal suma puntos para esta licitación."),
-    el("h3", {}, "De dónde sale el puntaje"),
+    resumenHallazgos(r),
+    el("h3", {}, "Qué se encontró, señal por señal"),
     r.desglose.length
-      ? el("table", { class: "desglose" }, el("tbody", {}, r.desglose.map(fila)))
+      ? el("div", { class: "hallazgos" }, r.desglose.map((x) => tarjetaHallazgo(x, l, empresas[x.alerta])))
       : el("p", {}, "Sin alertas."),
+    r.desglose.some((x) => empresas[x.alerta]?.length)
+      ? el("p", {}, el("small", {}, "Clic en una señal para resaltar en el grafo a las empresas que involucra; otro clic vuelve a mostrar todo."))
+      : null,
     el("h3", {}, "Licitación"),
     el("dl", {}, [
       ["OCID", l.ocid], ["Institución", l.institucion ?? "—"], ["Modalidad", l.modalidad ?? "—"], ["Estado", l.estado ?? "—"],

@@ -107,3 +107,25 @@ button, input, select { font: inherit; }
 
 .dominio { display: flex; flex-direction: column; font-size: 11px; color: var(--suave); gap: 1px; }
 .dominio select { padding: 4px 6px; border: 1px solid var(--borde); border-radius: 6px; color: var(--texto); }
+
+.resumen-caso { background: #f3f6fb; border: 1px solid #d6e0f0; border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.resumen-caso p { margin: 0 0 4px; }
+.resumen-caso ol { margin: 0; padding-left: 20px; }
+.resumen-caso li { margin-bottom: 4px; }
+.hallazgos { display: flex; flex-direction: column; gap: 8px; }
+.hallazgo { border: 1px solid var(--borde); border-left: 4px solid var(--baja); border-radius: 6px; padding: 8px 10px; }
+.hallazgo.alta { border-left-color: var(--alta); }
+.hallazgo.media { border-left-color: var(--media); }
+.hallazgo.no-suma { opacity: .7; }
+.hallazgo.con-foco { cursor: pointer; }
+.hallazgo.con-foco:hover { background: #fafbfd; }
+.hallazgo.activa { background: #eef3fc; border-color: var(--acento); }
+.hallazgo header { display: flex; align-items: center; gap: 4px; }
+.hallazgo header strong { flex: 1; font-size: 13px; }
+.hallazgo .pts { font-weight: 700; white-space: nowrap; }
+.hallazgo .que { margin: 4px 0; font-weight: 600; }
+.hallazgo ul { margin: 0 0 4px; }
+.hallazgo .quienes { margin: 4px 0; font-size: 12px; }
+.hallazgo .salvedad { margin: 4px 0; font-size: 11px; color: var(--suave); font-style: italic; }
+.hallazgo footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--suave); }
+.hallazgo footer .boton { margin-top: 0; font-size: 12px; }
