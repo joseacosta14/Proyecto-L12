@@ -51,7 +51,7 @@ const VISOR = {
     titulo: "Señales de lavado de dinero (AML)",
     pagina: "Motor de grafos · Señales de lavado de dinero (AML)",
     tipos: ["Cliente", "Cuenta", "Contacto", "Direccion", "Empresa", "Persona"],
-    aristas: "→ transfirió (azul) · efectivo (rojo) · - - comparte (naranja)",
+    aristas: "→ transfirió (azul) · efectivo (rojo) · - - comparte (naranja) · borde rojo: cliente señalado",
     buscar: "Buscar cliente, empresa, persona o id",
     filtro: "Texto del título o id de cliente",
     intro: [
@@ -313,7 +313,8 @@ function resaltar(ids) {
   const nodos = cy.collection(ids.map((id) => cy.getElementById(id)).filter((n) => n.nonempty()));
   if (nodos.empty()) return;
   const sujeto = cy.nodes(".sujeto");
-  const visibles = nodos.union(sujeto).union(nodos.edgesWith(sujeto));
+  const conjunto = nodos.union(sujeto);
+  const visibles = conjunto.union(conjunto.connectedEdges().filter((e) => conjunto.contains(e.source()) && conjunto.contains(e.target())));
   cy.elements().not(visibles).addClass("tenue");
   visibles.nodes().addClass("foco");
 }
@@ -731,22 +732,33 @@ async function verUnidad(clave) {
   try {
     const u = await api(`/api/dominios/${dom}/unidades/${encodeURIComponent(clave)}`);
     cy.elements().remove();
+    resaltar(null);
     const v = await expandir(u.elementId);
+    // Cada señal que suma trae sus motivos y el subgrafo del patrón (cuentas, contrapartes, datos compartidos):
+    // se suman al grafo para que el problema se vea sin abrir cada alerta.
+    const alertas = {};
+    await Promise.all(u.desglose.map(async (x) => {
+      try {
+        const [a, g] = await Promise.all([
+          api(`/api/alertas/${encodeURIComponent(x.alerta)}`),
+          x.estado === "suma" ? api(`/api/alertas/${encodeURIComponent(x.alerta)}/subgrafo`) : null,
+        ]);
+        alertas[x.alerta] = { alerta: a, subgrafo: g };
+      } catch { alertas[x.alerta] = {}; }
+    }));
+    cy.batch(() => { for (const { subgrafo } of Object.values(alertas)) if (subgrafo) agregarSubgrafo(subgrafo); });
     cy.getElementById(u.elementId).addClass("sujeto");
-    ponerDetalle(detalleUnidad(u));
+    for (const { alerta } of Object.values(alertas)) {
+      const otros = (alerta?.involucrados ?? []).filter((c) => c.elementId !== u.elementId);
+      if (otros.length <= 6) for (const c of otros) cy.getElementById(c.elementId).addClass("senalada");
+    }
+    reordenar();
+    ponerDetalle(detalleUnidad({ ...u, desglose: u.desglose.map((x) => ({ ...x, motivos: alertas[x.alerta]?.alerta?.motivos ?? [] })) }, alertas));
     avisoVecinos(v);
   } catch (e) { mostrarError(e); }
 }
 
-function filaDesglose(x) {
-  return el("tr", { class: x.estado === "suma" ? null : "no-suma" },
-    el("td", {}, nivel(x.nivel)),
-    el("td", {}, el("span", { class: "enlace-alerta", onclick: () => verAlerta(x.alerta) }, `${x.detector} · ${x.titulo}`),
-      el("br"), el("small", {}, x.explicacion)),
-    el("td", { class: "num" }, x.estado === "suma" ? String(x.puntos) : `0 (${ESTADOS[x.estado] ?? x.estado})`));
-}
-
-function detalleUnidad(u) {
+function detalleUnidad(u, alertas = {}) {
   const d = dominios[dom];
   const p = u.props;
   const sintetico = /sint[ée]tico/i.test(String(p.fuente ?? ""));
@@ -757,8 +769,21 @@ function detalleUnidad(u) {
     el("p", {}, u.puntaje > 0
       ? `Puesto ${fmtNum(u.posicion)} de ${fmtNum(u.total_con_puntaje)}. Señales de ${plural(u.familias.length, "familia", "familias")}: ${u.familias.map((f) => `${f} (${familia(f).toLowerCase()})`).join(", ")}.`
       : `Ninguna señal suma puntos para este ${d.unidad.nombre}.`),
-    el("h3", {}, "De dónde sale el puntaje"),
-    u.desglose.length ? el("table", { class: "desglose" }, el("tbody", {}, u.desglose.map(filaDesglose))) : el("p", {}, "Sin alertas."),
+    resumenHallazgos(u),
+    el("h3", {}, "Qué se encontró, señal por señal"),
+    u.desglose.length
+      ? el("div", { class: "hallazgos" }, u.desglose.map((x) => {
+        const { alerta, subgrafo } = alertas[x.alerta] ?? {};
+        return tarjetaHallazgo(x, {}, {
+          ids: (subgrafo?.nodos ?? []).map((n) => n.id),
+          quienes: (alerta?.involucrados ?? []).map((c) => ({ nombre: c.nombre ?? c.clave, abrir: () => verUnidad(c.clave) })),
+          plural: "clientes",
+        });
+      }))
+      : el("p", {}, "Sin alertas."),
+    u.desglose.some((x) => alertas[x.alerta]?.subgrafo)
+      ? el("p", {}, el("small", {}, "Clic en una señal para resaltar en el grafo las cuentas y clientes del patrón; otro clic vuelve a mostrar todo."))
+      : null,
     el("h3", {}, NOMBRES[d.unidad.etiqueta] ?? d.unidad.etiqueta),
     camposNodo(d.unidad.etiqueta, p),
     el("p", {}, el("small", {}, `Calculado ${fmtFecha(u.calculado)}. Fuente: ${p.fuente ?? "—"}. Pesos y método: docs/AML.md.`)),
@@ -810,12 +835,16 @@ function tituloSinLicitacion(titulo, l) {
 }
 
 /** Los motivos que son advertencias metodológicas («verificar», «puede») se muestran aparte, en gris. */
-const esSalvedad = (m) => /verificar|puede abarcar|comparar con el pliego|el resultado de cada|se unieron por/i.test(m);
+const esSalvedad = (m) => /verificar|puede abarcar|puede ser|comparar con el pliego|el resultado de cada|se unieron por/i.test(m);
 
 /** Una tarjeta por señal: qué se encontró, a quién afecta y cuántos puntos aporta. */
-function tarjetaHallazgo(x, l, empresas) {
+/**
+ * info: { ids: nodos que se resaltan en el grafo, quienes: [{ nombre, abrir }], plural: "empresas" | "clientes" }.
+ */
+function tarjetaHallazgo(x, l, info = {}) {
   const suma = x.estado === "suma";
-  const ids = (empresas ?? []).map((e) => e.elementId);
+  const ids = info.ids ?? [];
+  const quienes = info.quienes ?? [];
   const hechos = x.motivos.filter((m) => !esSalvedad(m));
   const salvedades = x.motivos.filter(esSalvedad);
   const tarjeta = el("article", { class: `hallazgo ${x.nivel}${suma ? "" : " no-suma"}` },
@@ -825,10 +854,10 @@ function tarjetaHallazgo(x, l, empresas) {
       el("span", { class: "pts" }, suma ? `+${x.puntos}` : `0 · ${ESTADOS[x.estado] ?? x.estado}`)),
     el("p", { class: "que" }, tituloSinLicitacion(x.titulo, l)),
     el("ul", {}, hechos.map((m) => el("li", {}, m))),
-    ids.length && ids.length <= 6
-      ? el("p", { class: "quienes" }, "Involucra a: ", empresas.map((e, i) => [i ? ", " : "",
-        el("span", { class: "enlace-alerta", onclick: (ev) => { ev.stopPropagation(); verNodo(e.elementId); } }, e.razon_social ?? e.ruc)]))
-      : ids.length ? el("p", { class: "quienes" }, `Involucra a ${ids.length} empresas (resaltadas en el grafo).`) : null,
+    quienes.length && quienes.length <= 6
+      ? el("p", { class: "quienes" }, "Involucra a: ", quienes.flatMap((q, i) => [i ? ", " : "",
+        el("span", { class: "enlace-alerta", onclick: (ev) => { ev.stopPropagation(); q.abrir(); } }, q.nombre)]))
+      : quienes.length ? el("p", { class: "quienes" }, `Involucra a ${quienes.length} ${info.plural ?? "empresas"} (resaltadas en el grafo).`) : null,
     salvedades.length ? el("p", { class: "salvedad" }, salvedades.join(" ")) : null,
     el("footer", {},
       el("small", {}, x.explicacion),
@@ -858,7 +887,7 @@ function resumenHallazgos(r) {
       // Se salta si no nombra a nadie (palabra en mayúsculas) ni da un monto o porcentaje.
       const general = (m) => !/[A-ZÁÉÍÓÚÑ]{3,}/.test(m) && !/Gs|%/.test(m);
       const concreto = hecho.length > 1 && general(hecho[0]) ? hecho[1] : hecho[0];
-      return el("li", {}, el("strong", {}, `${nombreDetector(x.detector)} (+${x.puntos}): `), concreto ?? tituloSinLicitacion(x.titulo, r.licitacion));
+      return el("li", {}, el("strong", {}, `${nombreDetector(x.detector)} (+${x.puntos}): `), concreto ?? tituloSinLicitacion(x.titulo, r.licitacion ?? {}));
     })));
 }
 
@@ -873,7 +902,10 @@ function detalleRiesgo(r, empresas = {}) {
     resumenHallazgos(r),
     el("h3", {}, "Qué se encontró, señal por señal"),
     r.desglose.length
-      ? el("div", { class: "hallazgos" }, r.desglose.map((x) => tarjetaHallazgo(x, l, empresas[x.alerta])))
+      ? el("div", { class: "hallazgos" }, r.desglose.map((x) => tarjetaHallazgo(x, l, {
+        ids: (empresas[x.alerta] ?? []).map((e) => e.elementId),
+        quienes: (empresas[x.alerta] ?? []).map((e) => ({ nombre: e.razon_social ?? e.ruc, abrir: () => verNodo(e.elementId) })),
+      })))
       : el("p", {}, "Sin alertas."),
     r.desglose.some((x) => empresas[x.alerta]?.length)
       ? el("p", {}, el("small", {}, "Clic en una señal para resaltar en el grafo a las empresas que involucra; otro clic vuelve a mostrar todo."))
