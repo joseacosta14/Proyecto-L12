@@ -215,9 +215,9 @@ Una institución chica o con una sola obra grande puede concentrar de forma leg�
 
 ## C3 · Proveedor sancionado
 
-**Sujeto:** la empresa. **Fuente:** sanciones de la DNCP cargadas con `npm run ingest:sanciones` ([FUENTES.md](FUENTES.md)). Sin sanciones cargadas no produce alertas, y hoy no hay ninguna: el buscador de la DNCP no responde desde la máquina de desarrollo.
+**Sujeto:** la empresa. **Fuente:** sanciones de la DNCP cargadas con `npm run ingest:sanciones` ([FUENTES.md](FUENTES.md)). Desde el 2026-12-27 se bajan de la API v3 de la DNCP (2.427 sanciones).
 
-**Patrón:** una adjudicación (o una oferta) con fecha dentro del período de una sanción. Una inhabilitación sin fecha de fin está vigente desde su inicio.
+**Patrón:** una adjudicación (o una oferta) con fecha dentro del período de una sanción. Una inhabilitación sin fecha de fin está vigente desde su inicio. Una amonestación sin fecha de fin es un apercibimiento puntual y no cubre nada: en la DNCP, 809 de las 810 amonestaciones no tienen fin, y leerlas como vigentes para siempre marcaba cada adjudicación posterior de la empresa.
 
 | Nivel | Regla |
 |---|---|

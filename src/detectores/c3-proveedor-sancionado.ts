@@ -15,6 +15,10 @@
  * - baja: adjudicación durante una amonestación u otra sanción que no inhabilita
  *   (es un antecedente, no un impedimento).
  * La alerta toma el nivel más alto.
+ *
+ * Una amonestación sin fecha de fin es un apercibimiento puntual, no un período:
+ * no cubre las adjudicaciones posteriores. (En la DNCP, 809 de 810 no tienen fin.)
+ * Una inhabilitación sin fecha de fin sí sigue vigente desde su inicio.
  */
 import type { Session } from "neo4j-driver";
 import { PESO_NIVEL, nivelPorLicitacion, type Alerta, type Detector, type Nivel } from "./tipos.js";
@@ -58,7 +62,10 @@ export interface CoincidenciaC3 extends HechoC3 {
 }
 
 const dia = (s: string) => s.slice(0, 10);
-export const vigente = (s: SancionC3, fecha: string) => dia(fecha) >= s.desde && (s.hasta === null || dia(fecha) <= s.hasta);
+export const vigente = (s: SancionC3, fecha: string) => {
+  if (s.hasta === null && s.tipo !== "inhabilitacion") return false; // puntual: no tiene período
+  return dia(fecha) >= s.desde && (s.hasta === null || dia(fecha) <= s.hasta);
+};
 
 /** Cruza cada adjudicación u oferta con las sanciones vigentes ese día. Función pura. */
 export function coincidenciasC3(f: FilaC3): CoincidenciaC3[] {

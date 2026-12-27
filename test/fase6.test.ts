@@ -264,6 +264,14 @@ test("C3: oferta sin ganar durante la inhabilitación → media; amonestación �
   assert.equal(coincidenciasC3(indefinida).length, 2);
 });
 
+test("C3: una amonestación sin fecha de fin es puntual y no cubre adjudicaciones posteriores", () => {
+  const puntual = filaC3({ sanciones: [{ ...filaC3().sanciones[0], tipo: "amonestacion", tipo_original: "Amonestación", hasta: null }] });
+  assert.equal(coincidenciasC3(puntual).length, 0);
+  assert.equal(alertaC3(puntual), null);
+  const otra = filaC3({ sanciones: [{ ...filaC3().sanciones[0], tipo: "otra", tipo_original: "Apercibimiento", hasta: null }] });
+  assert.equal(alertaC3(otra), null);
+});
+
 test("D1: consultores individuales bajan un nivel; asesoría a un contratado lo advierte", () => {
   const v = { ...filaD1().vinculos[0], cargos: ["CONSULTOR ESPECIALISTA"] };
   const adj = (titulo: string) => [{ ...filaD1().adjudicaciones[0], titulo }];
