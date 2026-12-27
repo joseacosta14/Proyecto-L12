@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Motor de grafos · Señales de riesgo en contrataciones (DNCP)</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/estilos.css">
+</head>
+<body>
+  <header class="barra">
+    <h1>Señales de riesgo en contrataciones públicas</h1>
+    <p id="resumen" class="resumen">Cargando…</p>
+    <form id="form-buscar" class="buscar" role="search">
+      <label for="buscar" class="oculto">Buscar empresa, institución, RUC u OCID</label>
+      <input id="buscar" type="search" placeholder="Buscar empresa, institución, RUC u OCID" autocomplete="off">
+      <ul id="resultados-busqueda" class="resultados" hidden></ul>
+    </form>
+  </header>
+
+  <main class="disposicion">
+    <aside class="panel lista" aria-label="Alertas">
+      <div class="filtros">
+        <label>Detector
+          <select id="f-detector">
+            <option value="">Todos</option>
+            <option value="A1">A1 · Falsa competencia</option>
+            <option value="A2">A2 · Oferente único</option>
+            <option value="A5">A5 · Nodos puente</option>
+          </select>
+        </label>
+        <label>Nivel
+          <select id="f-nivel">
+            <option value="">Todos</option>
+            <option value="alta">Alta</option>
+            <option value="media">Media</option>
+            <option value="baja">Baja</option>
+          </select>
+        </label>
+        <label class="ancho">Filtrar
+          <input id="f-q" type="search" placeholder="Texto del título o RUC">
+        </label>
+      </div>
+      <p id="conteo" class="conteo"></p>
+      <ul id="alertas" class="alertas"></ul>
+      <div class="paginas">
+        <button id="anterior" type="button">← Anteriores</button>
+        <button id="siguiente" type="button">Siguientes →</button>
+      </div>
+    </aside>
+
+    <section class="panel lienzo" aria-label="Grafo">
+      <div id="grafo"></div>
+      <div class="leyenda" id="leyenda"></div>
+      <p id="vacio" class="vacio">Elija una alerta o busque una empresa para ver su red.<br>
+        Doble clic en un nodo para expandir sus vecinos.</p>
+      <div class="herramientas">
+        <button id="reordenar" type="button" title="Volver a calcular la disposición">Reordenar</button>
+        <button id="limpiar" type="button" title="Vaciar el grafo">Limpiar</button>
+      </div>
+    </section>
+
+    <aside class="panel detalle" aria-label="Detalle">
+      <div id="detalle">
+        <h2>Cómo leer las alertas</h2>
+        <p>Una alerta es una <strong>señal de riesgo</strong>, no una acusación. Indica que un patrón aparece en los datos, junto con la evidencia y los motivos de su nivel, para que una persona decida si vale la pena investigarlo.</p>
+        <p>Fuente: DNCP, datos abiertos OCDS vía OCP Data Registry (CC BY 4.0).</p>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/vendor/cytoscape.min.js"></script>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

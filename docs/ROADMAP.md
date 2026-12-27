@@ -90,7 +90,7 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | 1 | Infraestructura: Neo4j + APOC + GDS, esquema e índices | ✅ |
 | 2 | ETL OCDS: parser, normalización, carga idempotente, descarga masiva histórica | ✅ 2024–2026 cargados; falta el histórico 2011–2023 |
 | 3 | Detectores A1, A2, A5 (los de claude.md) | ✅ ver [DETECTORES.md](DETECTORES.md) |
-| 4 | API REST y visor Cytoscape.js | |
+| 4 | API REST y visor Cytoscape.js | ✅ `npm run api` (ver README) |
 | 5 | Detectores B (proceso y precio), C1 a C3 | |
 | 6 | Fuentes SET, SFP y sanciones; detectores D1 y C3 | |
 | 7 | Fuentes TSJE y Contraloría; detectores D2 a D5 | |

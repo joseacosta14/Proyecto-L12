@@ -44,6 +44,30 @@ npm run detect -- --sin-guardar   # sin escribir (:Alerta) en el grafo
 
 Cada corrida deja un reporte JSON en `data/alertas/` y reemplaza los nodos `(:Alerta)` del detector, vinculados con `[:SENALA]` al nodo sobre el que recaen y con `[:INVOLUCRA]` a las empresas de la evidencia. Cada alerta trae su nivel (alta, media, baja), los motivos de ese nivel en texto y los datos que la activan. Detalle de cada detector: [docs/DETECTORES.md](docs/DETECTORES.md).
 
+## Visor y API
+
+```bash
+npm run api                       # http://127.0.0.1:3000
+```
+
+El visor lista las alertas con filtros por detector, nivel y texto. Al elegir una alerta dibuja su red (licitaciones, oferentes, ganadores, institución y lo que comparten las empresas) y muestra sus motivos y su evidencia. Un clic en un nodo muestra sus datos y sus alertas; un doble clic agrega sus vecinos al grafo. La búsqueda acepta nombre, RUC u OCID.
+
+La API es de solo lectura (todo lo que no es `GET` responde 405) y devuelve JSON:
+
+| Ruta | Qué devuelve |
+|---|---|
+| `GET /api/estadisticas` | Conteos del grafo, período cubierto y alertas por detector y nivel |
+| `GET /api/alertas?detector=A1&nivel=alta&q=texto&limite=50&desde=0` | Alertas paginadas; `q` busca en el título o por RUC exacto |
+| `GET /api/alertas/:id` | Una alerta con sus motivos, empresas, fuentes y evidencia |
+| `GET /api/alertas/:id/subgrafo` | Nodos y aristas para dibujar la alerta |
+| `GET /api/nodos/:elementId` | Un nodo con las alertas que recaen sobre él o lo involucran |
+| `GET /api/nodos/:elementId/vecindario?limite=60` | Vecinos del nodo y su grado total |
+| `GET /api/buscar?q=texto` | Empresas, personas e instituciones por nombre, RUC u OCID |
+
+Las adjudicaciones no se dibujan como nodos: la API las resume en una arista `GANO` de la empresa a la licitación, con el monto y la cantidad de lotes.
+
+Escucha solo en `127.0.0.1` (configurable con `API_HOST` y `API_PORT`) y no tiene autenticación: no exponerla a la red sin poner antes un control de acceso delante.
+
 ## Tests
 
 ```bash

@@ -1,0 +1,143 @@
+/**
+ * API REST de solo lectura y servidor del visor.
+ *
+ *   GET /api/salud
+ *   GET /api/estadisticas
+ *   GET /api/alertas?detector=A1&nivel=alta&q=texto|ruc&limite=50&desde=0
+ *   GET /api/alertas/:id
+ *   GET /api/alertas/:id/subgrafo
+ *   GET /api/nodos/:elementId
+ *   GET /api/nodos/:elementId/vecindario?limite=60
+ *   GET /api/buscar?q=texto
+ *
+ * Todo lo demás se sirve como archivo estático desde web/.
+ */
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join, normalize, resolve } from "node:path";
+import type { Driver } from "neo4j-driver";
+import {
+  buscar, estadisticas, listarAlertas, obtenerAlerta, obtenerNodo, subgrafoAlerta, vecindario,
+  type FiltrosAlertas,
+} from "./consultas.js";
+
+export class ErrorPeticion extends Error {
+  constructor(public estado: number, mensaje: string) { super(mensaje); }
+}
+
+const DETECTORES = /^[A-D]\d{1,2}$/;
+const NIVELES = new Set(["alta", "media", "baja"]);
+
+function entero(v: string | null, def: number, min: number, max: number, nombre: string): number {
+  if (v === null || v === "") return def;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) throw new ErrorPeticion(400, `${nombre} debe ser un entero entre ${min} y ${max}`);
+  return n;
+}
+
+/** Valida los filtros de /api/alertas. Función pura. */
+export function filtrosAlertas(qs: URLSearchParams): FiltrosAlertas {
+  const detector = qs.get("detector")?.toUpperCase() || undefined;
+  if (detector && !DETECTORES.test(detector)) throw new ErrorPeticion(400, "detector inválido (ejemplo: A1)");
+  const nivel = qs.get("nivel")?.toLowerCase() || undefined;
+  if (nivel && !NIVELES.has(nivel)) throw new ErrorPeticion(400, "nivel debe ser alta, media o baja");
+  const q = qs.get("q")?.trim().slice(0, 100) || undefined;
+  return {
+    detector, nivel, q,
+    limite: entero(qs.get("limite"), 50, 1, 200, "limite"),
+    desde: entero(qs.get("desde"), 0, 0, 1_000_000, "desde"),
+  };
+}
+
+/** elementId de Neo4j 5: "4:uuid:número". Se valida para no pasar cualquier texto a la base. */
+export function validarElementId(s: string): string {
+  if (!/^\d+:[0-9a-f-]{36}:\d+$/i.test(s)) throw new ErrorPeticion(400, "id de nodo inválido");
+  return s;
+}
+
+type Ruta = { re: RegExp; fn: (driver: Driver, m: RegExpMatchArray, qs: URLSearchParams) => Promise<unknown> };
+
+const RUTAS: Ruta[] = [
+  { re: /^\/api\/salud$/, fn: async (d) => { await d.verifyConnectivity(); return { ok: true }; } },
+  { re: /^\/api\/estadisticas$/, fn: (d) => estadisticas(d) },
+  { re: /^\/api\/alertas$/, fn: (d, _m, qs) => listarAlertas(d, filtrosAlertas(qs)) },
+  { re: /^\/api\/alertas\/([^/]+)\/subgrafo$/, fn: (d, m) => subgrafoAlerta(d, m[1]) },
+  { re: /^\/api\/alertas\/([^/]+)$/, fn: (d, m) => obtenerAlerta(d, m[1]) },
+  {
+    re: /^\/api\/nodos\/([^/]+)\/vecindario$/,
+    fn: (d, m, qs) => vecindario(d, validarElementId(m[1]), entero(qs.get("limite"), 60, 1, 300, "limite")),
+  },
+  { re: /^\/api\/nodos\/([^/]+)$/, fn: (d, m) => obtenerNodo(d, validarElementId(m[1])) },
+  {
+    re: /^\/api\/buscar$/,
+    fn: (d, _m, qs) => {
+      const q = qs.get("q")?.trim() ?? "";
+      if (q.length < 2 || q.length > 100) throw new ErrorPeticion(400, "q debe tener entre 2 y 100 caracteres");
+      return buscar(d, q);
+    },
+  },
+];
+
+const TIPOS_MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json",
+};
+
+const CABECERAS = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+};
+
+function enviarJson(res: ServerResponse, estado: number, cuerpo: unknown) {
+  res.writeHead(estado, { ...CABECERAS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(cuerpo));
+}
+
+export interface OpcionesServidor {
+  driver: Driver;
+  dirWeb: string;
+  /** Archivos fuera de web/ que el visor necesita (por ejemplo, Cytoscape desde node_modules). */
+  extras?: Record<string, string>;
+}
+
+export function crearServidor({ driver, dirWeb, extras = {} }: OpcionesServidor): Server {
+  const raiz = resolve(dirWeb);
+
+  async function estatico(ruta: string, res: ServerResponse) {
+    let archivo = extras[ruta];
+    if (!archivo) {
+      const rel = normalize(ruta === "/" ? "/index.html" : ruta);
+      archivo = join(raiz, rel);
+      if (!archivo.startsWith(raiz + "/")) throw new ErrorPeticion(404, "no encontrado");
+    }
+    try {
+      const cuerpo = await readFile(archivo);
+      res.writeHead(200, { ...CABECERAS, "Content-Type": TIPOS_MIME[extname(archivo)] ?? "application/octet-stream" });
+      res.end(cuerpo);
+    } catch {
+      throw new ErrorPeticion(404, "no encontrado");
+    }
+  }
+
+  return createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    try {
+      if (req.method !== "GET" && req.method !== "HEAD") throw new ErrorPeticion(405, "solo lectura: use GET");
+      if (!url.pathname.startsWith("/api/")) return await estatico(url.pathname, res);
+      const ruta = decodeURIComponent(url.pathname);
+      for (const r of RUTAS) {
+        const m = ruta.match(r.re);
+        if (!m) continue;
+        const datos = await r.fn(driver, m, url.searchParams);
+        if (datos === null) throw new ErrorPeticion(404, "no encontrado");
+        return enviarJson(res, 200, datos);
+      }
+      throw new ErrorPeticion(404, "ruta desconocida");
+    } catch (e) {
+      if (e instanceof ErrorPeticion) return enviarJson(res, e.estado, { error: e.message });
+      console.error(`${req.method} ${url.pathname}:`, e);
+      return enviarJson(res, 500, { error: "error interno" });
+    }
+  });
+}
