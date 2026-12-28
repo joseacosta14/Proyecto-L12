@@ -109,6 +109,10 @@ const Q: Record<keyof GraphBatch, string> = {
         a.monto_adjudicado = row.monto_adjudicado,
         a.moneda = row.moneda,
         a.estado = row.estado,
+        a.n_contratos = row.n_contratos,
+        a.monto_contratado = row.monto_contratado,
+        a.monto_enmiendas = row.monto_enmiendas,
+        a.moneda_contrato = row.moneda_contrato,
         a.fuente = $meta.fuente, a.fecha_carga = datetime($meta.fecha_carga)
     MERGE (l)-[:TIENE_ADJUDICACION]->(a)`,
 
@@ -139,12 +143,26 @@ const Q: Record<keyof GraphBatch, string> = {
     CREATE (a)-[:INCLUYE_ITEM {unidad: row.unidad, cantidad: row.cantidad, monto: row.monto,
                                precio_unitario: row.precio_unitario, moneda: row.moneda, n_items: row.n_items,
                                fuente: $meta.fuente}]->(c)`,
+
+  // Un cobrador que no está en el grafo (no aparece como oferente ni adjudicado) se crea:
+  // cobrar sin haber sido adjudicado es justamente una señal.
+  cobros: `
+    UNWIND $rows AS row
+    MATCH (a:Adjudicacion {id_adjudicacion: row.id_adjudicacion})
+    MERGE (e:Empresa {ruc: row.ruc})
+    ON CREATE SET e.razon_social = row.razon_social, e.fuente = $meta.fuente, e.fecha_carga = datetime($meta.fecha_carga)
+    MERGE (e)-[r:COBRO]->(a)
+    SET r.monto = row.monto_pagado, r.monto_facturado = row.monto_facturado, r.monedas = row.monedas, r.n_pagos = row.n_pagos, r.n_facturas = row.n_facturas,
+        r.primer_pago = CASE WHEN row.primer_pago IS NULL THEN null ELSE date(row.primer_pago) END,
+        r.ultimo_pago = CASE WHEN row.ultimo_pago IS NULL THEN null ELSE date(row.ultimo_pago) END,
+        r.multas = row.multas, r.dias_pago_mediana = row.dias_pago_mediana, r.contratos = row.contratos,
+        r.fuente = $meta.fuente`,
 };
 
 /** Orden de carga: primero los nodos que otros MATCH necesitan encontrar. */
 const ORDEN: (keyof GraphBatch)[] = [
   "instituciones", "empresas", "titulares", "direcciones", "contactos",
-  "licitaciones", "ofertas", "adjudicaciones", "adjudicados", "items",
+  "licitaciones", "ofertas", "adjudicaciones", "adjudicados", "items", "cobros",
 ];
 
 export interface LoadMeta {

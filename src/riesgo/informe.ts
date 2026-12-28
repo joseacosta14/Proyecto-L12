@@ -70,6 +70,7 @@ export const LEGITIMAS: Record<string, string> = {
   B6: "La ejecución presupuestaria se concentra a fin de año en todo el Estado; el pico solo es señal si es muy superior al habitual.",
   B7: "Protestar es un derecho de los oferentes; muchas protestas se rechazan por infundadas.",
   B8: "Un mismo código del catálogo puede abarcar calidades, marcas o presentaciones distintas; el precio puede incluir equipos en comodato, instalación o garantía; en los contratos abiertos la cantidad es un máximo.",
+  B9: "Una ampliación o una renovación que no se cargó en la DNCP, un contrato abierto con monto máximo mayor al registrado, o pagos netos y brutos mezclados según el año pueden explicar la diferencia.",
   C1: "Una empresa nueva puede ser la continuación de un negocio anterior o tener socios con experiencia.",
   C2: "Una institución chica puede depender de pocos proveedores locales.",
   C3: "La sanción pudo estar suspendida por una medida judicial o haber vencido antes de la adjudicación.",

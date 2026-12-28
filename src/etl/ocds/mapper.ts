@@ -6,6 +6,7 @@ import {
 import {
   emptyBatch, type EmpresaRow, type GraphBatch, type ItemAdjudicadoRow,
 } from "./types.js";
+import { cobrosDeContratos, contratosPorAdjudicacion } from "./pagos.js";
 
 /** Un compiled release OCDS de la DNCP. Se tipa de forma laxa: los datos reales varían. */
 export type OcdsRelease = Record<string, any>;
@@ -196,6 +197,7 @@ export function mapRelease(r: OcdsRelease): GraphBatch {
     const k = String(c.awardID), prev = firmaPorAward.get(k);
     if (!prev || f < prev) firmaPorAward.set(k, f);
   }
+  const contratosAdj = contratosPorAdjudicacion(r.contracts ?? []);
   for (const a of r.awards ?? []) {
     if (!a.id) continue;
     // Los ids de award no son únicos entre procesos ("1230-2024-1" aparece en varios ocid): se prefija con el ocid.
@@ -209,6 +211,7 @@ export function mapRelease(r: OcdsRelease): GraphBatch {
       monto_adjudicado: parseAmount(a.value?.amount),
       moneda: a.value?.currency ?? null,
       estado: a.statusDetails ?? a.status ?? null,
+      ...(contratosAdj.get(String(a.id)) ?? { n_contratos: 0, monto_contratado: null, monto_enmiendas: null, moneda_contrato: null }),
     });
     const suppliers: any[] = a.suppliers ?? [];
     const monto = parseAmount(a.value?.amount);
@@ -226,6 +229,9 @@ export function mapRelease(r: OcdsRelease): GraphBatch {
     const m = montosOferta.get(ruc);
     b.ofertas.push({ ocid, ruc, monto_ofertado: m?.monto ?? null, moneda: m?.moneda ?? null });
   }
+
+  // --- Pagos de los contratos, por adjudicación y cobrador ---
+  b.cobros.push(...cobrosDeContratos(r.contracts ?? [], (awardId) => `${ocid}/${awardId}`));
 
   // --- Contratos y enmiendas (agregados en la licitación) ---
   let montoContratado: number | null = null;

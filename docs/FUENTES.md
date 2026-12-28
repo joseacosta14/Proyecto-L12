@@ -9,6 +9,7 @@ Cada fuente entra al grafo por su propio script de carga. Todas son idempotentes
 | SFP: nómina de funcionarios | `npm run ingest:sfp` | Quién figura en la nómina de qué entidad, qué mes y con qué cargo | ✅ 2021-11 a 2026-11 (2021-11 a 2023-12 cargados el 2026-12-27: D1 pasó de 149 a 310 alertas) |
 | DNCP: proveedores sancionados | `npm run ingest:sanciones` | Inhabilitaciones y amonestaciones con sus fechas | ✅ bajadas de la API v3 el 2026-12-27 (2.427 sanciones; 2.265 de 1.398 empresas del grafo) |
 | Contraloría: declaraciones juradas de intereses (DJCI) | `npm run descargar:djci` y `npm run ingest:djci` | Cargos públicos con fechas, comités de evaluación, vínculos con empresas propios y de familiares | ✅ 2023 a 2026-12 |
+| DNCP: pagos de los contratos (en el OCDS) | `npm run ingest -- <archivo> --solo pagos` | Lo pagado y facturado a cada proveedor por adjudicación, multas y demora del pago | ✅ 2011–2026, cargado el 2026-12-28 |
 | TSJE: autoridades electas y financiamiento político | — | PEP electos, aportes de campaña | ❌ el sitio bloquea los accesos automáticos |
 
 ## DNIT (ex SET): listado de RUC
@@ -130,6 +131,21 @@ npm run detect -- --solo D2,D4,D5
 ```
 
 La Contraloría también publica las declaraciones juradas de **bienes y rentas** (`declaraciones-djb`, 1,87 millones desde los años 90, muchas solo en PDF escaneado). Traen patrimonio, ingresos y la institución del cargo, no vínculos con empresas: no se usan por ahora.
+
+## DNCP: pagos de los contratos
+
+- **Origen:** el mismo OCDS del OCP Data Registry (`data/raw/ocp-63/`), en `contracts[].implementation.transactions`. Cada pago trae cobrador (RUC), pagador, fecha, monto, sistema (`SIAF` del Ministerio de Hacienda o `SICP` de la DNCP), factura con fecha y monto, y retenciones (IVA, renta, multa, retención DNCP, reparo).
+- **Cobertura:** 1.782.770 transacciones en 162.539 contratos de 2011 a 2026. La API de Hacienda trae las obligaciones solo hasta 2018: el OCDS cubre también 2019–2026.
+- **Carga:** `npm run ingest -- data/raw/ocp-63/AAAA.jsonl.gz --solo pagos`, unos 3 minutos los 16 años. Recarga las adjudicaciones con sus contratos y los pagos, sin tocar lo demás.
+- **En el grafo:**
+  - `Adjudicacion.n_contratos`, `monto_contratado`, `monto_enmiendas`, `moneda_contrato`: los contratos de la adjudicación, por `awardID`.
+  - `(:Empresa)-[:COBRO {monto, monto_facturado, monedas, n_pagos, n_facturas, primer_pago, ultimo_pago, multas, dias_pago_mediana, contratos}]->(:Adjudicacion)`: 162.480 relaciones. Si el cobrador no está en el grafo, se crea con el nombre del pago.
+- **Trampas de los datos** (detalle en `src/etl/ocds/pagos.ts`):
+  - **El mismo pago en los dos sistemas,** con la factura escrita distinto ("001-002-0008734" y "8734", a veces con errores de tipeo). Cada sistema se suma por separado y queda el que más pagó: se cuenta de menos, nunca de más.
+  - **Pagos repetidos** en un mismo sistema, con otro id pero la misma factura, fecha y monto (8.653). Se cuentan una vez.
+  - **El pago no es la factura.** Según el año, `value` es el monto de la factura, el monto menos retenciones, o más que la factura (1,87 veces en el llamado 417213). Por eso se guarda también lo facturado.
+  - **Moneda.** 167 contratos tienen pagos en otra moneda, y hay contratos en dólares rotulados como guaraníes (cocientes de ~7.500).
+- **Qué habilita:** B9 (pagado sobre lo contratado). Las multas (12.258 relaciones con multa retenida) y la demora entre factura y pago quedan cargadas para usarlas después. Las multas pueden servir para calibrar (incumplimientos), y la demora para ver si alguien cobra más rápido que el resto.
 
 ## TSJE: autoridades electas y financiamiento político
 

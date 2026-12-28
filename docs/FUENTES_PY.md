@@ -15,7 +15,7 @@ El puntaje mejora de tres formas distintas, y cada fuente aporta a una o más de
 | Prioridad | Fuente | Acceso | Aporta a | Estado |
 |---|---|---|---|---|
 | 1 | Abogacía del Tesoro: socios, directivos y beneficiarios finales | ✅ CSV abiertos | Cruces por cédula, señales nuevas (A1, D1 para sociedades, D5) | Cargado con `npm run ingest:abogacia` (A1, A5, vínculos de co-ofertas, D1 para sociedades y D2/D5 por cédula) |
-| 1 | Ministerio de Hacienda: obligaciones y pagos por RUC y por llamado | ✅ API, usuario anónimo | Señal nueva (pagado frente a adjudicado), historia de D1 | Probado, sin cargar |
+| 1 | Ministerio de Hacienda: obligaciones y pagos por RUC y por llamado | ✅ API, usuario anónimo | Señal nueva (pagado frente a adjudicado), historia de D1 | Probado, sin cargar. Los pagos 2011–2026 se cargaron del OCDS de la DNCP (B9, 2026-12-28): Hacienda queda para la nómina 2013–2023 |
 | 1 | DNCP: proveedores sancionados | ✅ API v3 sin token (`search/suppliers?details.sanctions.type=…`), desde el 2026-12-27 | Calibración, C3 | Cargadas: 2.427 sanciones de 1.514 proveedores (`data/raw/dncp/sanciones/`) |
 | 2 | Hacienda: nómina de funcionarios desde 2013 | ✅ API anónima | D1 antes de 2024 (la SFP cubre 2024–2026) | Probado, sin cargar |
 | 2 | Congreso: legisladores actuales e históricos | ✅ datos.congreso.gov.py, también vía OpenSanctions | PEP sin depender del TSJE (D2, D4) | Sin cargar |
@@ -135,7 +135,7 @@ No publica una lista de PEP. Los sujetos obligados arman la suya con fuentes com
 ## Orden propuesto
 
 1. **Abogacía del Tesoro:** ✅ ingesta, A1 por socios y beneficiarios finales y D1 para sociedades y D2/D5 por cédula (2026-12-28).
-2. **Hacienda:** obligaciones 2011–2018 y detector de pagado frente a adjudicado; nómina 2013–2023 para D1 histórico.
+2. **Pagos:** ✅ cargados del OCDS de la DNCP (2011–2026) con el detector B9 (2026-12-28). **Hacienda:** nómina 2013–2023 para D1 histórico.
 3. **Calibración:** sanciones de la DNCP (CSV desde otra red o pedido formal) y casos de la Contraloría y judiciales en `casos.csv`. Recién con esto se ajustan los pesos.
 4. **PEP sin TSJE:** legisladores del Congreso. Para AML, listas de sanciones de OpenSanctions.
 5. **TSJE:** cuando lleguen los datos por una vía legítima, D3 (donante adjudicado).

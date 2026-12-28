@@ -47,6 +47,7 @@ export const PESOS: Record<string, PesoDetector> = {
   B6: { puntos: 0, familia: "B", contexto: true },
   B7: { puntos: 4, familia: "B" },
   B8: { puntos: 15, familia: "B" },
+  B9: { puntos: 12, familia: "B" }, // provisional, como B4: sin casos para calibrar
   C1: { puntos: 10, familia: "C", diluye: true },
   C2: { puntos: 6, familia: "C", grupo: "dominio", diluye: true },
   C3: { puntos: 30, familia: "C" },

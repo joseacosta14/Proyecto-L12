@@ -36,6 +36,7 @@ El puntaje se calcula al final de `npm run detect` (o con `npm run riesgo`) y qu
 | A6 Comunidad cerrada | 12 | coofertas | sí | Puede ser un mercado de pocos proveedores |
 | B8 Precio unitario sobre la mediana | 15 | | | Compara contra lo que pagaron otras instituciones por el mismo código, solo en bienes de precio homogéneo. Suma aparte de B4: coinciden en 7 licitaciones (Fase 11) |
 | B4 Sobre lo estimado | 12 | | | Muchas son estimados mal cargados |
+| B9 Pagado sobre lo contratado | 12 | | | Provisional (2026-12-28), igual que B4: no hay casos para calibrar. Puede ser una ampliación sin cargar o un pago imputado a otro llamado |
 | A2 Oferente único recurrente | 10 | dominio | sí | En municipios chicos, a menudo no hay más oferentes |
 | C1 Proveedor nuevo | 10 | | sí | Sin fecha de constitución no hay nivel alto |
 | C4 Fuera de rubro | 8 | | sí | Rubro sin relación con su historial; puede ser una ampliación legítima del giro (Fase 11) |
@@ -134,7 +135,6 @@ Un caso real, para ver si el puntaje habría avisado antes que los organismos de
 
 Los pesos no cambian: es un solo caso.
 
-## Reporte por licitación
 ### Prueba retrospectiva: grupo Jure, seguridad (2026-12-28)
 
 Segundo caso. En 2024-03 la DNCP denunció una posible colusión en 14 licitaciones de seguridad (G. 50.467 millones) de TSV del Paraguay, Paraguay Security (DOBRESTEC en el OCDS), Alarmas y Monitoreo y Blue Ocean. En 2024-04 inhabilitó a Paraguay Security por 6 meses, pero por incumplimiento y mala fe, no por colusión. No se conoce resolución de la CONACOM.
@@ -146,6 +146,7 @@ Segundo caso. En 2024-03 la DNCP denunció una posible colusión en 14 licitacio
 
 Los pesos no cambian. Detalle en `data/casos/grupo-jure/prueba-retrospectiva.md`.
 
+## Reporte por licitación
 
 ```bash
 npm run reporte -- ocds-03ad3f-388443-1

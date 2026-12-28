@@ -96,6 +96,35 @@ export interface AdjudicacionRow {
   monto_adjudicado: number | null;
   moneda: string | null;
   estado: string | null;
+  /** Contratos de esta adjudicación (por awardID), con sus montos y enmiendas sumados. */
+  n_contratos: number;
+  monto_contratado: number | null;
+  monto_enmiendas: number | null;
+  moneda_contrato: string | null;
+}
+
+export type ContratosAdjudicacion = Pick<AdjudicacionRow, "n_contratos" | "monto_contratado" | "monto_enmiendas" | "moneda_contrato">;
+
+/** Pagos a un cobrador por los contratos de una adjudicación, sin repetidos (ver src/etl/ocds/pagos.ts). */
+export interface CobroRow {
+  id_adjudicacion: string;
+  ruc: string;
+  /** Nombre del cobrador en el pago: solo se usa si la empresa no está en el grafo. */
+  razon_social: string | null;
+  monto_pagado: number;
+  /** Cada factura una vez, con su monto (o lo pagado si la factura no trae monto). */
+  monto_facturado: number;
+  /** Monedas de los pagos: si no coinciden con la del contrato, no se comparan los montos. */
+  monedas: string[];
+  n_pagos: number;
+  n_facturas: number;
+  primer_pago: string | null;
+  ultimo_pago: string | null;
+  /** Multas retenidas en los pagos. */
+  multas: number;
+  /** Mediana de días entre la factura y el pago. */
+  dias_pago_mediana: number | null;
+  contratos: string[];
 }
 
 export interface AdjudicadoRow {
@@ -133,12 +162,13 @@ export interface GraphBatch {
   adjudicaciones: AdjudicacionRow[];
   adjudicados: AdjudicadoRow[];
   items: ItemAdjudicadoRow[];
+  cobros: CobroRow[];
 }
 
 export function emptyBatch(): GraphBatch {
   return {
     instituciones: [], empresas: [], titulares: [], direcciones: [], contactos: [],
-    licitaciones: [], ofertas: [], adjudicaciones: [], adjudicados: [], items: [],
+    licitaciones: [], ofertas: [], adjudicaciones: [], adjudicados: [], items: [], cobros: [],
   };
 }
 

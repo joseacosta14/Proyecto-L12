@@ -188,6 +188,28 @@ El resultado de cada protesta está en las resoluciones de la DNCP, no en campos
 
 B4 y B8 casi no coinciden (7 licitaciones, lift 1,1): B4 compara contra el estimado de la propia licitación y B8 contra lo que pagaron otras instituciones. Por eso suman por separado ([PUNTAJE.md](PUNTAJE.md)).
 
+## B9 · Pagado sobre lo contratado
+
+**Sujeto:** la licitación; involucra al proveedor. **Patrón:** lo que se le pagó a un proveedor en una licitación supera lo que suman sus contratos y enmiendas en ella. Puede ser una ampliación que no se cargó en la DNCP, un pago repetido o un pago sin respaldo contractual. Los pagos salen del propio OCDS (`contracts[].implementation.transactions`, registros de SIAF y SICP), ver [FUENTES.md](FUENTES.md).
+
+Se alerta si lo comparado es al menos 1,2 veces lo contratado y el exceso es de G. 50 millones o más. Lo comparado es la menor de dos cifras: lo pagado y lo facturado (cada factura una vez), porque el monto de un pago no siempre es el de su factura. Si los pagos no están en la moneda del contrato, o el cociente supera 50 (contratos en dólares cargados como guaraníes), no se compara. También alerta, en nivel medio, si cobra una empresa que no fue adjudicada en la licitación.
+
+| Nivel | Regla |
+|---|---|
+| alta | 2 veces o más lo contratado, y G. 500 millones o más de exceso |
+| media | El resto |
+| baja | Menos de 1,5 veces y menos de G. 500 millones de exceso |
+
+Si varias empresas de la misma licitación cumplen la regla, queda una sola alerta, la de mayor exceso, y las demás se cuentan en los motivos.
+
+**Por qué por proveedor y no por contrato.** Una adjudicación puede tener varios contratos (plurianuales, renovaciones), y un pago puede cargarse al contrato equivocado del mismo proveedor. En el llamado 190358 del IPS, LIBRA cobró G. 4.803 millones en un contrato de G. 375 millones y menos de lo contratado en otro. Comparado por contrato salían unas 500 alertas; por proveedor, 55.
+
+**Lo que se probó y se descartó:**
+- **Contrato abierto.** En los contratos abiertos el OCDS guarda el **monto máximo** (llamado 417213: INDUFAR, G. 48.570 millones, igual que el contrato firmado). Un pago mayor no se explica porque el contrato sea abierto.
+- **Llamado 417213 (V Y T FARMA).** Con lo pagado daba 1,42 veces el máximo. Pero las 30 facturas suman G. 10.792 millones, menos que los G. 13.986 millones del máximo: los pagos del SIAF de ese contrato son mayores que sus facturas. Por eso se compara la menor de las dos cifras, y este caso no alerta.
+
+**Límites:** el pago puede estar cargado con el código de contratación de otro llamado del mismo proveedor. PETROPAR compra combustible con precio de fórmula internacional, y el monto del contrato es una estimación (G. 35.460 millones de exceso en la gasolina de Trafigura, 374101). Hay que ver los contratos, adendas y órdenes de pago.
+
 ## C1 · Proveedor nuevo con adjudicaciones grandes
 
 **Sujeto:** la empresa (personas jurídicas y sin tipo; no consorcios, que se forman para cada licitación).
@@ -321,6 +343,10 @@ Se alerta si ofertó 6 veces o más (en las licitaciones del grafo de co-ofertas
 | media | Nunca ganó, o el beneficiario ganó 60 % o más de sus ofertas |
 | baja | El resto |
 
+**Regla por par** (desde 2026-12-28): X ofertó junto a Y 10 veces o más, nunca ganó en ellas, y Y ganó todas. Cubre a la empresa que gana en otros rubros, y por eso no cumple el 10 %, pero que contra una empresa en particular pierde siempre. Un lote que ganan las dos rompe el "nunca". Si el par ya salió por empresa, no se repite. El id es `A4:X>Y`, y la evidencia trae `regla: "par"` y `fecha_umbral`, la fecha de la décima co-oferta (por fecha de adjudicación). Nivel alto si comparten un contacto poco común; si no, medio.
+
+En 2011–2026 la regla encuentra 19 pares: 10 ya salían por empresa y 9 son nuevos (A4 pasó de 130 a 139). Uno es el caso que la motivó, Blue Ocean, que nunca le ganó a TSV del Paraguay (ver la prueba del grupo Jure en [PUNTAJE.md](PUNTAJE.md)). Otro es Combu Bar, que nunca le ganó a Corporación Petrolera (14 veces). Los demás son posibles mercados de dos: personas físicas en obras de una sola municipalidad (Coronel Oviedo, Corpus Christi, Los Cedrales), un proveedor de matafuegos, y Automotive S.A., que gana la mitad de sus 1.415 ofertas y perdió 11 veces contra Ramón Fretes en 2024.
+
 ## A6 · Comunidad cerrada
 
 **Sujeto:** la empresa del grupo que más ganó; involucra a todo el grupo. **Patrón:** una comunidad de Louvain de 3 a 8 empresas que ofertaron juntas (al menos dos) en 5 licitaciones o más, donde las ofertas del grupo son al menos 80 % de las de esas licitaciones (cerramiento) y al menos 70 % de las ofertas de los miembros son en ellas (exclusividad: casi no compiten en otro lado).
@@ -343,10 +369,6 @@ Para cada empresa vinculada se clasifican sus adjudicaciones:
 
 | Caso | Qué significa |
 |---|---|
-**Regla por par** (desde 2026-12-28): X ofertó junto a Y 10 veces o más, nunca ganó en ellas, y Y ganó todas. Cubre a la empresa que gana en otros rubros, y por eso no cumple el 10 %, pero que contra una empresa en particular pierde siempre. Un lote que ganan las dos rompe el "nunca". Si el par ya salió por empresa, no se repite. El id es `A4:X>Y`, y la evidencia trae `regla: "par"` y `fecha_umbral`, la fecha de la décima co-oferta (por fecha de adjudicación). Nivel alto si comparten un contacto poco común; si no, medio.
-
-En 2011–2026 la regla encuentra 19 pares: 10 ya salían por empresa y 9 son nuevos (A4 pasó de 130 a 139). Uno es el caso que la motivó, Blue Ocean, que nunca le ganó a TSV del Paraguay (ver la prueba del grupo Jure en [PUNTAJE.md](PUNTAJE.md)). Otro es Combu Bar, que nunca le ganó a Corporación Petrolera (14 veces). Los demás son posibles mercados de dos: personas físicas en obras de una sola municipalidad (Coronel Oviedo, Corpus Christi, Los Cedrales), un proveedor de matafuegos, y Automotive S.A., que gana la mitad de sus 1.415 ofertas y perdió 11 veces contra Ramón Fretes en 2024.
-
 | comité | La persona declaró integrar el comité de evaluación o administrar el contrato de una licitación (el ID del llamado viene en la observación del cargo) en la que la empresa ofertó |
 | misma institución, en el cargo | La empresa ganó en una institución donde la persona declaró un cargo, dentro de sus fechas |
 | misma institución, fuera de fechas | En esa institución, a 12 meses o menos del cargo, o con el cargo sin fechas |
