@@ -231,6 +231,29 @@ Si varias empresas de la misma licitación cumplen la regla, queda una sola aler
 
 **Límites:** el pago puede estar cargado con el código de contratación de otro llamado del mismo proveedor. PETROPAR compra combustible con precio de fórmula internacional, y el monto del contrato es una estimación (G. 35.460 millones de exceso en la gasolina de Trafigura, 374101). Hay que ver los contratos, adendas y órdenes de pago.
 
+## B11 · Ampliación antes de ejecutar
+
+**Sujeto:** la licitación. **Agregado el 2026-12-28**, después de la prueba retrospectiva del Metrobús.
+
+**Datos:** desde el 2026-12-28, cada `(:Adjudicacion)` guarda sus enmiendas con monto en listas paralelas: `enmiendas_fecha`, `enmiendas_monto`, `enmiendas_contrato_monto`, `enmiendas_contrato_firma`, `enmiendas_pagado_antes` y `enmiendas_n_pagos_contrato` (`src/etl/ocds/pagos.ts`). Lo pagado antes de cada enmienda se calcula sobre las transacciones del mismo contrato, por sistema (SIAF, SICP), y queda el sistema mayor. No se descartan los repetidos, así que es una cota alta: nunca hace parecer menos ejecutado un contrato. Para bases cargadas antes: `npm run ingest -- <año>.jsonl.gz --solo adjudicaciones`, año por año y en orden.
+
+**Patrón:** una enmienda de **20 % o más** del monto de su contrato (`ampliacionMinima`), firmada **6 meses o más** después del contrato (`mesesMinimos`), cuando lo pagado era **menos del 10 %** del contrato (`pagadoMaximo`). La enmienda tiene que ser de **12.000 jornales** o más (`jornalesMinimo`; unos G. 1.000 millones), y el contrato tiene que tener **algún pago antes** de la ampliación: la ejecución empezó y va lenta. Se excluye la locación de inmuebles, donde las renovaciones se cargan como ampliaciones.
+
+- Sin la condición de pago previo salían 24 alertas. 18 eran ampliaciones de exactamente 20 %, con 0 % pagado, casi todas en contratos de medicamentos y servicios del IPS y Salud. Esos contratos pueden no haber empezado, o tener los pagos cargados en otro contrato. También salían dos alquileres (+168 % y +200 %).
+
+| Nivel | Regla |
+|---|---|
+| alta | Ampliación de 100.000 jornales o más (`jornalesAlta`; unos G. 8.000 millones) |
+| media | El resto |
+
+**El caso:** Metrobús (291192, MOPC / Mota-Engil). El contrato del 2016-03-31, de G. 300.417 millones, se amplió en G. 103.484 millones (+34 %) el 2017-12-21. Hasta ese día se había pagado el 6,6 %. En total se pagó el 24,6 %, por unos 800 m de 16,4 km.
+
+**Qué tan raro es** (todo el OCDS 2011–2026, medido antes de implementarlo): de 34.148 ampliaciones con monto, 29.515 tienen pagos registrados. Con un piso de G. 1.000 millones cumplen la regla 26, con G. 10.000 millones solo 3, y el Metrobús es la mayor.
+
+**Primera corrida:** **6 alertas** (2 altas). Metrobús (alta, 27,4 puntos, puesto 37 de 12.033 en 2015). INDEX en IPS (alta, +20 % con 4,9 % pagado, medicamentos 2023). La Policlínica del IPS (2011, +37 % con 7,2 %). Reactivos de Survycon en IPS. Materiales de construcción de la Municipalidad de Asunción. Reparaciones de Almapi en IPS (2012, +29 % con 2,3 %).
+
+**Límites:** los pagos del OCDS no son el avance físico. Un anticipo pagado fuera del SIAF, o pagos cargados con atraso (frecuente en llamados con financiamiento externo), hacen parecer menos ejecutado el contrato. La ampliación puede cubrir obras adicionales necesarias desde el principio.
+
 ## B10 · Referencia dirigida
 
 **Sujeto:** la licitación; involucra a las empresas de los presupuestos y al ganador. **Patrón:** en el dictamen de estimación de costos de la UOC, el precio referencial de cada ítem debería ser el promedio de las fuentes (presupuestos y precios adjudicados en otros llamados). Si en casi todas las filas es exactamente el precio de una sola fuente, el "promedio" no promedia nada: la referencia es ese presupuesto. Con tres fuentes, las otras dos quedan a la misma distancia por arriba y por abajo.

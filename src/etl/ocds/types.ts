@@ -110,9 +110,28 @@ export interface AdjudicacionRow {
   monto_contratado: number | null;
   monto_enmiendas: number | null;
   moneda_contrato: string | null;
+  /**
+   * Cada enmienda con monto, en listas paralelas (Neo4j no guarda listas de mapas):
+   * fecha (ISO, día), monto, monto y firma ("" si falta) del contrato que enmienda,
+   * lo pagado de ese contrato antes de la fecha y los pagos que tiene el contrato
+   * en total. Ver `enmiendasDeContratos` (B11).
+   */
+  enmiendas_fecha: string[];
+  enmiendas_monto: number[];
+  enmiendas_contrato_monto: number[];
+  enmiendas_contrato_firma: string[];
+  enmiendas_pagado_antes: number[];
+  enmiendas_n_pagos_contrato: number[];
 }
 
-export type ContratosAdjudicacion = Pick<AdjudicacionRow, "n_contratos" | "monto_contratado" | "monto_enmiendas" | "moneda_contrato">;
+export type ContratosAdjudicacion = Pick<AdjudicacionRow, "n_contratos" | "monto_contratado" | "monto_enmiendas" | "moneda_contrato"
+  | "enmiendas_fecha" | "enmiendas_monto" | "enmiendas_contrato_monto" | "enmiendas_contrato_firma" | "enmiendas_pagado_antes" | "enmiendas_n_pagos_contrato">;
+
+/** Una adjudicación sin contratos. */
+export const SIN_CONTRATOS: ContratosAdjudicacion = {
+  n_contratos: 0, monto_contratado: null, monto_enmiendas: null, moneda_contrato: null,
+  enmiendas_fecha: [], enmiendas_monto: [], enmiendas_contrato_monto: [], enmiendas_contrato_firma: [], enmiendas_pagado_antes: [], enmiendas_n_pagos_contrato: [],
+};
 
 /** Pagos a un cobrador por los contratos de una adjudicación, sin repetidos (ver src/etl/ocds/pagos.ts). */
 export interface CobroRow {

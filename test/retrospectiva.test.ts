@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { alertaA7, PARAMETROS_A7, type FilaA7 } from "../src/detectores/a7-oferente-unico-grande.js";
 import { alertaC5, type FilaC5 } from "../src/detectores/c5-excepcion-sin-historial.js";
+import { alertaB11, type FilaB11 } from "../src/detectores/b11-ampliacion-sin-ejecucion.js";
 import { DETECTORES } from "../src/detectores/index.js";
 import { PESOS, puntuarLicitacion } from "../src/riesgo/puntaje.js";
 
@@ -89,4 +90,30 @@ test("A7 y C5 están registrados y comparten grupo con A2 y C1", () => {
     { id: "A7:y", detector: "A7", nivel: "alta", titulo: "", n_licitaciones: 1 },
   ]);
   assert.equal(p.puntaje, 10);
+});
+
+// --- B11 --------------------------------------------------------------------
+
+
+const filaB11 = (enmiendas: FilaB11["enmiendas"]): FilaB11 => ({
+  elementId: "4:x:11", ocid: "ocds-03ad3f-291192-1", titulo: "Sistema troncal BTR", institucion: "MOPC",
+  modalidad: "Bid - licitación internacional", fecha_publicacion: "2015-09-30", enmiendas,
+  pagado_total: 73_891_701_595, monto_contratado: 300_417_120_672,
+  ganadores: [{ ruc: "80091449-0", razon_social: "MOTA-ENGIL" }], url: null, fuente: null,
+});
+const metrobus = { fecha: "2017-12-21", monto: 103_483_670_390, contrato_monto: 300_417_120_672, contrato_firma: "2016-03-31", pagado_antes: 19_841_000_000 };
+
+test("B11: Metrobús, +34 % con 6,6 % pagado → alta, con los motivos", () => {
+  const a = alertaB11(filaB11([metrobus]))!;
+  assert.equal(a.nivel, "alta");
+  assert.equal(a.id, "B11:ocds-03ad3f-291192-1");
+  assert.deepEqual(a.involucra, ["80091449-0"]);
+  assert.ok(a.motivos[0].includes("21 meses"));
+  assert.ok(a.motivos[1].includes("7 %") || a.motivos[1].includes("6,6"));
+  assert.ok(a.motivos.some((m) => m.includes("financiamiento externo")));
+});
+
+test("B11: ampliación chica → media; bajo el mínimo de jornales, nada", () => {
+  assert.equal(alertaB11(filaB11([{ ...metrobus, monto: 2_000_000_000 }]))!.nivel, "media");
+  assert.equal(alertaB11(filaB11([{ ...metrobus, monto: 500_000_000 }])), null);
 });

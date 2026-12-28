@@ -4,7 +4,7 @@ import {
   normalizeName, normalizePhones, normalizeRuc, parseAmount, parseDate, parseIntOrNull,
 } from "../normalize.js";
 import {
-  emptyBatch, type EmpresaRow, type GraphBatch, type ItemAdjudicadoRow,
+  emptyBatch, SIN_CONTRATOS, type EmpresaRow, type GraphBatch, type ItemAdjudicadoRow,
 } from "./types.js";
 import { cobrosDeContratos, contratosPorAdjudicacion } from "./pagos.js";
 
@@ -213,7 +213,7 @@ export function mapRelease(r: OcdsRelease): GraphBatch {
       monto_adjudicado: parseAmount(a.value?.amount),
       moneda: a.value?.currency ?? null,
       estado: a.statusDetails ?? a.status ?? null,
-      ...(contratosAdj.get(String(a.id)) ?? { n_contratos: 0, monto_contratado: null, monto_enmiendas: null, moneda_contrato: null }),
+      ...(contratosAdj.get(String(a.id)) ?? SIN_CONTRATOS),
     });
     const suppliers: any[] = a.suppliers ?? [];
     const monto = parseAmount(a.value?.amount);

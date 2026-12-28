@@ -73,6 +73,7 @@ export const LEGITIMAS: Record<string, string> = {
   B8: "Un mismo código del catálogo puede abarcar calidades, marcas o presentaciones distintas; el precio puede incluir equipos en comodato, instalación o garantía; en los contratos abiertos la cantidad es un máximo.",
   B9: "Una ampliación o una renovación que no se cargó en la DNCP, un contrato abierto con monto máximo mayor al registrado, o pagos netos y brutos mezclados según el año pueden explicar la diferencia.",
   B10: "La UOC puede pedir presupuestos a quien conoce la obra y tomar el más completo; un presupuesto bien hecho puede quedar en el medio de los otros por casualidad en algunas filas, no en casi todas. Los presupuestos son públicos en el llamado.",
+  B11: "La ampliación puede cubrir obras adicionales necesarias desde el principio; los pagos pueden haberse registrado tarde o fuera del SIAF, o haberse pagado un anticipo que no figura como transacción.",
   C1: "Una empresa nueva puede ser la continuación de un negocio anterior o tener socios con experiencia.",
   C2: "Una institución chica puede depender de pocos proveedores locales.",
   C3: "La sanción pudo estar suspendida por una medida judicial o haber vencido antes de la adjudicación.",

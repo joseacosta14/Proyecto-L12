@@ -123,6 +123,12 @@ const Q: Record<keyof GraphBatch, string> = {
         a.monto_contratado = row.monto_contratado,
         a.monto_enmiendas = row.monto_enmiendas,
         a.moneda_contrato = row.moneda_contrato,
+        a.enmiendas_fecha = row.enmiendas_fecha,
+        a.enmiendas_monto = row.enmiendas_monto,
+        a.enmiendas_contrato_monto = row.enmiendas_contrato_monto,
+        a.enmiendas_contrato_firma = row.enmiendas_contrato_firma,
+        a.enmiendas_pagado_antes = row.enmiendas_pagado_antes,
+        a.enmiendas_n_pagos_contrato = row.enmiendas_n_pagos_contrato,
         a.fuente = $meta.fuente, a.fecha_carga = datetime($meta.fecha_carga)
     MERGE (l)-[:TIENE_ADJUDICACION]->(a)`,
 

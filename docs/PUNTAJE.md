@@ -40,6 +40,7 @@ El puntaje se calcula al final de `npm run detect` (o con `npm run riesgo`) y qu
 | B9 Pagado sobre lo contratado | 12 | | | Provisional (2026-12-28), igual que B4: no hay casos para calibrar. Puede ser una ampliación sin cargar o un pago imputado a otro llamado |
 | B10 Referencia dirigida | 15 | | | Provisional (2026-12-28): sale de un solo caso (Nueva Toledo y San Joaquín). Pesa como B8: es una señal de precio, más directa que B4 porque mira cada ítem del dictamen |
 | D6 Contacto de la convocante | 20 | | sí | Provisional (2026-12-28): sale de un solo caso (Iruña). Vínculo directo entre proveedor y convocante, como A1 entre competidores; pesa menos que A1 porque puede ser un error de carga |
+| B11 Ampliación antes de ejecutar | 15 | | | Provisional (2026-12-28): sale de un solo caso (Metrobús). Pesa como B8 y B10: es muy rara (6 alertas en 15 años) y mira el contrato mismo |
 | A2 Oferente único recurrente | 10 | dominio | sí | En municipios chicos, a menudo no hay más oferentes |
 | C1 Proveedor nuevo | 10 | nuevo | sí | Sin fecha de constitución no hay nivel alto |
 | A7 Oferente único en llamado grande | 10 | dominio | | Provisional (2026-12-28): sale de un solo caso (Metrobús). Pesa como A2; un llamado muy grande sin competencia puede ser un mercado de pocas empresas capaces |
@@ -170,6 +171,10 @@ Entran A7 (oferente único en llamado grande) y C5 (excepción a proveedor sin h
 | Petropar / Solumedic, 382100 (2020) | 1,2 | 7,2 (C5 media + B7), puesto 977, con la variante "nuevo para la institución en emergencia" |
 
 Contra las sancionadas, A7 sale ×0,4 y C5 ×0,2. El AUC general no cambia (0,54). Se probó también tratar en B8 la "Unidad Medida Global" con cantidad > 1 como "Unidad". Daba +9 y −18 alertas de calidad dudosa, como un dron "global" de G. 817 millones, y no alcanzaba a la DINAC, porque el código de los tapabocas mezcla cajas y unidades (p75/p25 de 15). Se descartó.
+
+### B11, ampliación antes de ejecutar (2026-12-28)
+
+Entra B11 con 15 puntos, provisional y sin repartir. Hay 6 alertas. El Metrobús (291192) pasa de 12,4 a **27,4 puntos** (B11 + A7 + B5): queda en el puesto **37 de 12.033** en 2015 y en el 450 del total. Antes estaba en el 385.
 
 ## Reporte por licitación
 

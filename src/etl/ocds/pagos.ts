@@ -22,7 +22,7 @@
  * lo pagado se compara con la suma de sus contratos y enmiendas, no con uno solo.
  */
 import { normalizeRuc, parseAmount, parseDate } from "../normalize.js";
-import type { CobroRow, ContratosAdjudicacion } from "./types.js";
+import { SIN_CONTRATOS, type CobroRow, type ContratosAdjudicacion } from "./types.js";
 
 /** "001-001-0015743" → "1-1-15743", para unir la misma factura escrita en dos sistemas. */
 export function normalizarFactura(s: unknown): string | null {
@@ -33,20 +33,48 @@ export function normalizarFactura(s: unknown): string | null {
 const dia = (s: string | null) => (s ? s.slice(0, 10) : null);
 const dias = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 
+/**
+ * Lo pagado de un contrato antes de una fecha. Cada sistema (SIAF, SICP) se suma
+ * aparte y queda el mayor, como en `cobrosDeContratos`; los pagos repetidos dentro
+ * de un sistema no se descartan, así que es una cota alta: nunca hace parecer
+ * menos ejecutado un contrato. Función pura.
+ */
+export function pagadoAntes(transactions: any[], fecha: string): number {
+  const porSistema = new Map<string, number>();
+  for (const t of transactions ?? []) {
+    const d = dia(parseDate(t?.date));
+    const m = parseAmount(t?.value?.amount);
+    if (!d || m === null || d >= fecha) continue;
+    const s = String(t.sourceSystem ?? "?");
+    porSistema.set(s, (porSistema.get(s) ?? 0) + m);
+  }
+  return Math.max(0, ...porSistema.values());
+}
+
 /** Contratos, enmiendas y moneda de cada adjudicación (por awardID). Función pura. */
 export function contratosPorAdjudicacion(contracts: any[]): Map<string, ContratosAdjudicacion> {
   const out = new Map<string, ContratosAdjudicacion>();
   for (const c of contracts ?? []) {
     if (!c?.awardID) continue;
     const k = String(c.awardID);
-    const x = out.get(k) ?? { n_contratos: 0, monto_contratado: null, monto_enmiendas: null, moneda_contrato: null };
+    const x = out.get(k) ?? structuredClone(SIN_CONTRATOS);
     x.n_contratos++;
     const v = parseAmount(c.value?.amount);
     if (v !== null) x.monto_contratado = (x.monto_contratado ?? 0) + v;
     x.moneda_contrato ??= c.value?.currency ?? null;
+    const txs: any[] = c.implementation?.transactions ?? [];
     for (const am of c.amendments ?? []) {
       const m = parseAmount(am.amendsAmount?.amount);
-      if (m !== null) x.monto_enmiendas = (x.monto_enmiendas ?? 0) + m;
+      if (m === null) continue;
+      x.monto_enmiendas = (x.monto_enmiendas ?? 0) + m;
+      const fecha = dia(parseDate(am.date));
+      if (!fecha || v === null || (am.amendsAmount?.currency && am.amendsAmount.currency !== c.value?.currency)) continue;
+      x.enmiendas_fecha.push(fecha);
+      x.enmiendas_monto.push(m);
+      x.enmiendas_contrato_monto.push(v);
+      x.enmiendas_contrato_firma.push(dia(parseDate(c.dateSigned)) ?? "");
+      x.enmiendas_pagado_antes.push(pagadoAntes(txs, fecha));
+      x.enmiendas_n_pagos_contrato.push(txs.length);
     }
     out.set(k, x);
   }

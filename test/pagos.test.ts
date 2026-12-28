@@ -52,7 +52,10 @@ test("pagos: multas, varios contratos de una adjudicación y cobradores aparte",
     { id: "C2", awardID: "a1", value: { amount: 300, currency: "PYG" }, implementation: { transactions: [tx("t2", "SIAF", "F10", "2025-01-01", 300, { payee: { id: "PY-RUC-555-1", name: "OTRO" } })] } },
   ];
   const k = contratosPorAdjudicacion(c).get("a1")!;
-  assert.deepEqual(k, { n_contratos: 2, monto_contratado: 1300, monto_enmiendas: 200, moneda_contrato: "PYG" });
+  assert.equal(k.n_contratos, 2);
+  assert.equal(k.monto_contratado, 1300);
+  assert.equal(k.monto_enmiendas, 200);
+  assert.equal(k.moneda_contrato, "PYG");
   const rs = cobrosDeContratos(c, (a) => a);
   assert.equal(rs.length, 2);
   const a = rs.find((r) => r.ruc === "80012224-0")!;
@@ -143,4 +146,29 @@ test("pagos: SICP con solo el número de factura no duplica lo de SIAF", () => {
   const [r] = cobrosDeContratos(c, (a) => a);
   assert.equal(r.monto_pagado, 365700069);
   assert.equal(r.monto_facturado, 365700069);
+});
+
+test("enmiendas: fecha, contrato y lo pagado antes de cada una (el mayor sistema)", () => {
+  const c = [{
+    id: "C1", awardID: "a1", dateSigned: "2016-03-31T12:00:00-04:00", value: { amount: 1000, currency: "PYG" },
+    amendments: [
+      { date: "2017-12-21T00:00:00-04:00", amendsAmount: { amount: 340, currency: "PYG" } },
+      { date: "2019-12-17T00:00:00-04:00", amendsAmount: { amount: 1 } },
+      { amendsAmount: { amount: 5 } }, // sin fecha: suma al total, no a la lista
+    ],
+    implementation: { transactions: [
+      tx("t1", "SIAF", "F1", "2016-06-13", 40),
+      tx("t2", "SICP", "F1", "2016-06-20", 40),
+      tx("t3", "SIAF", "F2", "2017-11-01", 26),
+      tx("t4", "SIAF", "F3", "2018-02-23", 180),
+    ] },
+  }];
+  const k = contratosPorAdjudicacion(c).get("a1")!;
+  assert.equal(k.monto_enmiendas, 346);
+  assert.deepEqual(k.enmiendas_fecha, ["2017-12-21", "2019-12-17"]);
+  assert.deepEqual(k.enmiendas_monto, [340, 1]);
+  assert.deepEqual(k.enmiendas_contrato_monto, [1000, 1000]);
+  assert.deepEqual(k.enmiendas_contrato_firma, ["2016-03-31", "2016-03-31"]);
+  assert.deepEqual(k.enmiendas_pagado_antes, [66, 246]); // SIAF 66 > SICP 40
+  assert.deepEqual(k.enmiendas_n_pagos_contrato, [4, 4]);
 });
