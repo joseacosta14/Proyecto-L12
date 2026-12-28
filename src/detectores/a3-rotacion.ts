@@ -9,6 +9,16 @@
  * coofertas.ts). La rotación se mide solo en las licitaciones compartidas con
  * un único ganador: en las de varios lotes, que ganen varias es lo normal.
  *
+ * Comunidades grandes (2026-12-28): Louvain puede meter a un grupo chico que se
+ * turna dentro de una comunidad de cientos de empresas (en Minga Guazú, Noreste,
+ * Bernal y La Compañía quedaron en una de 360). Por eso, en cada comunidad con
+ * más de `maxMiembros` empresas se buscan además núcleos: pares que comparten
+ * `minUnicas` licitaciones de un solo ganador o más, y los tríos que forman
+ * esos pares. Cada núcleo se evalúa con la misma regla, y además tiene que
+ * concentrarse en una institución, con cerramiento de `minCerramientoNucleo` o
+ * más; un par suelto necesita `minUnicasParNucleo` licitaciones (ver
+ * `alertasNucleos`).
+ *
  * Se alerta si el grupo tiene entre 2 y `maxMiembros` empresas, comparte
  * `minUnicas` licitaciones de un solo ganador o más, los miembros ganan al menos
  * `minGanadas` de ellas, al menos dos miembros ganan `minVictoriasCada` veces o
@@ -24,7 +34,7 @@
 import type { Session } from "neo4j-driver";
 import {
   agruparComunidades, cargarCoofertas, CONCENTRACION_MINIMA, comunidadesLouvain, idGrupo, licitacionEvidencia, metricasGrupo, PARAMETROS_COOFERTAS,
-  textoVinculos, type DatosCoofertas, type ParametrosCoofertas,
+  textoVinculos, type DatosCoofertas, type LicitacionCo, type ParametrosCoofertas,
 } from "./coofertas.js";
 import type { Alerta, Detector, Nivel } from "./tipos.js";
 import { pct } from "./umbrales.js";
@@ -35,10 +45,14 @@ export interface ParametrosA3 extends ParametrosCoofertas {
   minGanadas: number;
   minVictoriasCada: number;
   maxParteGanador: number;
+  /** Cerramiento mínimo de un núcleo de una comunidad grande. */
+  minCerramientoNucleo: number;
+  /** Licitaciones de un solo ganador que necesita un par suelto (sin trío) dentro de una comunidad grande. */
+  minUnicasParNucleo: number;
 }
 
 export const PARAMETROS_A3: ParametrosA3 = {
-  ...PARAMETROS_COOFERTAS, maxMiembros: 8, minUnicas: 4, minGanadas: 0.8, minVictoriasCada: 2, maxParteGanador: 0.75,
+  ...PARAMETROS_COOFERTAS, maxMiembros: 8, minUnicas: 4, minGanadas: 0.8, minVictoriasCada: 2, maxParteGanador: 0.75, minCerramientoNucleo: 0.6, minUnicasParNucleo: 8,
 };
 
 /** Alerta de un grupo (o null si no hay rotación). Función pura. */
@@ -92,14 +106,113 @@ export function alertaA3(miembros: string[], d: DatosCoofertas, p: ParametrosA3 
   };
 }
 
+/**
+ * Núcleos de una comunidad grande: pares con `minUnicas` licitaciones de un solo
+ * ganador compartidas o más, y los tríos en que los tres pares cumplen. Función pura.
+ */
+export function nucleosCandidatos(grupo: string[], licitaciones: LicitacionCo[], p: ParametrosA3 = PARAMETROS_A3): string[][] {
+  const m = new Set(grupo);
+  const peso = new Map<string, number>();
+  for (const l of licitaciones) {
+    if (l.ganadores.length !== 1) continue;
+    const propios = [...new Set(l.oferentes.filter((r) => m.has(r)))].sort();
+    for (let i = 0; i < propios.length; i++) for (let j = i + 1; j < propios.length; j++) {
+      const k = `${propios[i]}|${propios[j]}`;
+      peso.set(k, (peso.get(k) ?? 0) + 1);
+    }
+  }
+  const vecinos = new Map<string, Set<string>>();
+  const pares: string[][] = [];
+  for (const [k, w] of peso) {
+    if (w < p.minUnicas) continue;
+    const [a, b] = k.split("|");
+    pares.push([a, b]);
+    if (!vecinos.has(a)) vecinos.set(a, new Set());
+    vecinos.get(a)!.add(b);
+  }
+  const trios: string[][] = [];
+  for (const [a, b] of pares) for (const c of vecinos.get(b) ?? []) if (vecinos.get(a)?.has(c)) trios.push([a, b, c]);
+  return [...trios, ...pares];
+}
+
+/**
+ * Alertas de los núcleos de una comunidad grande. Fuera de una comunidad chica,
+ * turnarse puede ser solo un mercado con pocos proveedores grandes; por eso un
+ * núcleo además tiene que concentrarse en una institución y tener un
+ * cerramiento de `minCerramientoNucleo` o más. Los núcleos que alertan y
+ * comparten dos empresas se juntan: se evalúa el grupo unido (hasta
+ * `maxMiembros`) y, si no alerta, quedan los núcleos de más licitaciones que no
+ * se pisan.
+ */
+export function alertasNucleos(grupo: string[], d: DatosCoofertas, p: ParametrosA3 = PARAMETROS_A3, porRuc = indicePorRuc(d.licitaciones)): Alerta[] {
+  const propias = (rucs: string[]) => [...new Set(rucs.flatMap((r) => porRuc.get(r) ?? []))];
+  const evaluar = (n: string[]) => {
+    const a = alertaA3(n, { ...d, licitaciones: propias(n) }, p);
+    if (!a) return null;
+    const e = a.evidencia as { cerramiento: number; institucion_principal: { parte: number }; licitaciones_un_ganador: number };
+    if (e.institucion_principal.parte < CONCENTRACION_MINIMA || e.cerramiento < p.minCerramientoNucleo) return null;
+    if (n.length === 2 && e.licitaciones_un_ganador < p.minUnicasParNucleo) return null;
+    return a;
+  };
+  const pasan = nucleosCandidatos(grupo, propias(grupo), p)
+    .map((n) => ({ n, a: evaluar(n) }))
+    .filter((x): x is { n: string[]; a: Alerta } => x.a !== null);
+  // Componentes: núcleos que comparten dos empresas.
+  const padre = pasan.map((_, i) => i);
+  const raiz = (i: number): number => (padre[i] === i ? i : (padre[i] = raiz(padre[i])));
+  for (let i = 0; i < pasan.length; i++) for (let j = i + 1; j < pasan.length; j++) {
+    if (pasan[i].n.filter((r) => pasan[j].n.includes(r)).length >= 2) padre[raiz(i)] = raiz(j);
+  }
+  const componentes = new Map<number, typeof pasan>();
+  pasan.forEach((x, i) => { const k = raiz(i); if (!componentes.has(k)) componentes.set(k, []); componentes.get(k)!.push(x); });
+  const unicas = (a: Alerta) => (a.evidencia as { licitaciones_un_ganador: number }).licitaciones_un_ganador;
+  const out: Alerta[] = [];
+  for (const comp of componentes.values()) {
+    const union = [...new Set(comp.flatMap((x) => x.n))];
+    const unida = union.length > 3 && union.length <= p.maxMiembros ? evaluar(union) : null;
+    const elegidas: Alerta[] = [];
+    if (unida) elegidas.push(unida);
+    else {
+      const usados: string[][] = [];
+      for (const x of [...comp].sort((a, b) => unicas(b.a) - unicas(a.a) || b.n.length - a.n.length)) {
+        if (usados.some((u) => u.filter((r) => x.n.includes(r)).length >= 2)) continue;
+        usados.push(x.n);
+        elegidas.push(x.a);
+      }
+    }
+    for (const a of elegidas) {
+      a.evidencia.nucleo_de_comunidad = grupo.length;
+      a.motivos.splice(3, 0, `Louvain los ubica en una comunidad de ${grupo.length} empresas; este núcleo se evaluó aparte.`);
+      out.push(a);
+    }
+  }
+  return out;
+}
+
+function indicePorRuc(ls: LicitacionCo[]): Map<string, LicitacionCo[]> {
+  const out = new Map<string, LicitacionCo[]>();
+  for (const l of ls) for (const r of l.oferentes) {
+    if (!out.has(r)) out.set(r, []);
+    out.get(r)!.push(l);
+  }
+  return out;
+}
+
 export const detectorA3: Detector<ParametrosA3> = {
   id: "A3",
   nombre: "Rotación de ganadores",
-  descripcion: "Las mismas empresas se presentan juntas y se turnan para ganar (Louvain sobre co-ofertas).",
+  descripcion: "Las mismas empresas se presentan juntas y se turnan para ganar (Louvain sobre co-ofertas, y núcleos de 2 o 3 empresas dentro de las comunidades grandes).",
   parametros: PARAMETROS_A3,
   async ejecutar(session: Session, p: ParametrosA3) {
     const d = await cargarCoofertas(session, p);
     const grupos = agruparComunidades(await comunidadesLouvain(session, p), d);
-    return grupos.map((g) => alertaA3(g, d, p)).filter((a): a is Alerta => a !== null);
+    const porRuc = indicePorRuc(d.licitaciones);
+    const vistos = new Set<string>();
+    const out: Alerta[] = [];
+    for (const g of grupos) {
+      const alertas = g.length > p.maxMiembros ? alertasNucleos(g, d, p, porRuc) : [alertaA3(g, d, p)];
+      for (const a of alertas) if (a && !vistos.has(a.id)) { vistos.add(a.id); out.push(a); }
+    }
+    return out;
   },
 };

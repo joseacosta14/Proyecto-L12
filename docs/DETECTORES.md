@@ -460,6 +460,15 @@ Se alerta si el grupo (2 a 8 empresas) comparte 4 licitaciones de un solo ganado
 | media | 6 licitaciones o más, o el grupo concentrado en una institución |
 | baja | El resto |
 
+**Núcleos de las comunidades grandes** (desde 2026-12-28). Louvain puede meter a un grupo chico que se turna dentro de una comunidad de cientos de empresas, y A3 descarta los grupos de más de 8. En Minga Guazú, Noreste, Juan Carlos Bernal y La Compañía quedaron en una comunidad de 360 empresas, y A3 no los veía aunque comparten 20 licitaciones de un solo ganador y ganan 19 (7, 6 y 6). Ahora, en cada comunidad de más de 8 empresas, se buscan además núcleos de 2 o 3 empresas:
+
+- **Candidatos:** los pares que comparten 4 licitaciones de un solo ganador o más, y los tríos en que los tres pares cumplen.
+- **Regla:** la misma de arriba, y además el núcleo tiene que concentrarse en una institución (60 %) y tener un cerramiento del 60 % o más. Un par suelto necesita 8 licitaciones o más. Sin la comunidad, turnarse puede ser solo un mercado con pocos proveedores grandes.
+- **Sin repetir:** los núcleos que alertan y comparten dos empresas se juntan. Se evalúa el grupo unido, de hasta 8 empresas. Si no alerta, quedan los núcleos de más licitaciones que no se pisan.
+- La evidencia trae `nucleo_de_comunidad`, el tamaño de la comunidad, y los motivos lo dicen.
+
+En 2011–2026, A3 pasa de 14 a 106 alertas (16 altas y 90 medias). Las 14 de antes siguen iguales. Entre las nuevas están el trío de Minga Guazú (nivel medio, con un cerramiento del 68 %), el grupo de Iruña (Báez, Caballero y Ruiz, el caso de colusión ya validado), varios grupos de Capiatá y de Coronel Oviedo, y el de Trafigura, Castleton y Vitol en Petropar. Casi todas son obras municipales con pocos oferentes. Que una alerta de núcleo sea colusión o un mercado chico no está validado: los umbrales de los núcleos salen de un solo caso.
+
 ## A4 · Ofertas de cobertura
 
 **Sujeto:** la empresa que pierde; involucra a la que gana. **Patrón:** una empresa oferta seguido, casi nunca gana, y cuando pierde suele ganar la misma otra empresa (el "beneficiario"). La versión clásica, el perdedor que oferta siempre un porcentaje fijo sobre el ganador, necesita los montos ofertados, que el OCDS casi nunca trae (62 de 72.385 ofertas).

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { agruparComunidades, identificadorComun, idGrupo, metricasGrupo, type DatosCoofertas, type LicitacionCo } from "../src/detectores/coofertas.js";
-import { alertaA3 } from "../src/detectores/a3-rotacion.js";
+import { alertaA3, alertasNucleos, nucleosCandidatos } from "../src/detectores/a3-rotacion.js";
 import { alertasA4 } from "../src/detectores/a4-cobertura.js";
 import { alertaA6 } from "../src/detectores/a6-comunidades-cerradas.js";
 
@@ -66,6 +66,29 @@ test("A3: se turnan para ganar en la misma institución", () => {
   // Si gana gente de afuera, tampoco.
   const afuera = [lic(["A", "B", "Z"], ["Z"]), lic(["A", "B", "Z"], ["Z"]), lic(["A", "B"], ["A"]), lic(["A", "B"], ["B"]), lic(["A", "B"], ["A"]), lic(["A", "B"], ["B"])];
   assert.equal(alertaA3(["A", "B"], datos(afuera)), null);
+});
+
+test("A3: núcleos de una comunidad grande (caso Minga Guazú)", () => {
+  // Un trío que se turna en una municipalidad, metido en una comunidad grande con un mercado aparte.
+  const trio = ["N", "B", "C"];
+  const ls: LicitacionCo[] = [];
+  for (let i = 0; i < 9; i++) ls.push(lic(i % 2 ? ["N", "B", "C"] : [trio[i % 3], trio[(i + 1) % 3]], [trio[i % 3]], "Municipalidad de Minga Guazú"));
+  ls.push(lic(["N", "B", "Z"], ["Z"], "Municipalidad de Minga Guazú"));
+  // Mercado nacional: P y Q se turnan pero en muchas instituciones (no se concentra).
+  for (let i = 0; i < 10; i++) ls.push(lic(["P", "Q", "N"], [i % 2 ? "P" : "Q"], `Ministerio ${i}`));
+  // Par suelto en una municipalidad con solo 5 licitaciones: no alcanza.
+  for (let i = 0; i < 5; i++) ls.push(lic(["R", "S"], [i % 2 ? "R" : "S"], "Municipalidad de Y"));
+  const grupo = ["N", "B", "C", "Z", "P", "Q", "R", "S", "T1", "T2"];
+  const cands = nucleosCandidatos(grupo, ls);
+  assert.ok(cands.some((n) => n.length === 3 && [...n].sort().join() === "B,C,N"));
+  const as = alertasNucleos(grupo, datos(ls));
+  assert.equal(as.length, 1);
+  assert.deepEqual(as[0].involucra, ["B", "C", "N"]);
+  assert.equal(as[0].evidencia.nucleo_de_comunidad, 10);
+  assert.ok(as[0].motivos.some((m) => m.includes("comunidad de 10 empresas")));
+  // El par R-S alcanza con 8 licitaciones.
+  for (let i = 0; i < 3; i++) ls.push(lic(["R", "S"], [i % 2 ? "R" : "S"], "Municipalidad de Y"));
+  assert.equal(alertasNucleos(grupo, datos(ls)).length, 2);
 });
 
 test("A6: grupo cerrado; concentrado en una institución o vinculado sube el nivel", () => {
