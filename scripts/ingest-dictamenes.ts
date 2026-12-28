@@ -8,14 +8,19 @@
  *   (:Licitacion)-[:TIENE_DICTAMEN]->(:DictamenCosto {sha256, archivo, filas, validas, columnas, …})
  *   (:DictamenCosto)-[:USA_PRESUPUESTO {columna, nombre, cruce, parte, filas_igual, simetricas}]->(:Empresa)
  * La empresa de cada columna sale del RUC del presupuesto o de la solicitud, o de su nombre si es
- * igual al de una sola empresa del grafo (ver `cruzarFuente`). Las columnas sin empresa quedan en
+ * igual al de una sola empresa del grafo (ver `cruzarFuente`). Una columna de precios adjudicados
+ * ("CONTRATO 134/2024 ID 450223") es la empresa que ganó ese llamado, si es una sola (cruce
+ * "adjudicado"). Las columnas sin empresa quedan en
  * `d.nombres_fuente`. Guarda también la cantidad, el referencial y la descripción de las filas con el
- * promedio comprobado, que el detector B10 compara con los precios adjudicados.
+ * promedio comprobado, que el detector B10 compara con los precios adjudicados, las filas en que el
+ * "promedio" declarado es una fuente sin ser el promedio (`no_promedia`, `igual_no_promedia`) y las
+ * fuentes que salen de otra por una diferencia o un factor constante (`derivadas`, en JSON).
  * Es idempotente: vuelve a escribir el dictamen y sus presupuestos.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { closeDriver, getDriver } from "../src/db/driver.js";
+import { ADJUDICACION_CANCELADA } from "../src/detectores/umbrales.js";
 import { cruzarFuente, indiceEmpresas, type FilaDictamen, type ResumenDictamen } from "../src/etl/fuentes/dictamen.js";
 
 interface FuenteJson { nombre: string; nombre_fuente?: string; parte: number; rucs?: string[]; rucs_solicitud?: string[] }
@@ -33,6 +38,11 @@ const USABLE = new Set(["valida", "reparada", "promedio"]);
 
 // Algunas licitaciones del OCDS no traen planning.identifier (id_llamado nulo): el ocid lleva el número.
 const DEL_LLAMADO = "(l.id_llamado = id OR l.ocid STARTS WITH 'ocds-03ad3f-' + id + '-')";
+
+/** "CONTRATO 134/2024 ID 450223" → "450223". */
+function idCitado(nombre: string): string | null {
+  return /\bID\s*N?[°º]?\s*(\d{6})\b/i.exec(nombre)?.[1] ?? null;
+}
 
 async function main() {
   const rutas = process.argv.slice(2).filter((a) => !a.startsWith("--"));
@@ -58,6 +68,16 @@ async function main() {
     const rucConvocante = new Map(conv.records.map((r) => [r.get("id") as string, r.get("ruc") as string | null]));
     const emp = await driver.executeQuery("MATCH (e:Empresa) RETURN e.ruc AS ruc, e.razon_social AS razon_social", {}, { routing: "READ" });
     const indice = indiceEmpresas(emp.records.map((r) => ({ ruc: r.get("ruc") as string, razon_social: r.get("razon_social") as string | null })));
+    // Columnas de precios adjudicados en otro llamado: el número de llamado que cita el encabezado.
+    const idsCitados = [...new Set(dictamenes.flatMap(({ d }) => d.fuentes.flatMap((f) => idCitado(f?.nombre_fuente ?? f?.nombre ?? "") ?? [])))];
+    const adj = await driver.executeQuery(
+      `UNWIND $ids AS id
+       MATCH (l:Licitacion)-[:TIENE_ADJUDICACION]->(a:Adjudicacion)<-[:ADJUDICADA_EN]-(e:Empresa) WHERE ${DEL_LLAMADO}
+         AND NOT coalesce(a.estado, '') IN $canceladas
+       RETURN id, collect(DISTINCT e.ruc) AS rucs`,
+      { ids: idsCitados, canceladas: ADJUDICACION_CANCELADA }, { routing: "READ" },
+    );
+    const ganadorDe = new Map(adj.records.flatMap((r) => ((r.get("rucs") as string[]).length === 1 ? [[r.get("id") as string, (r.get("rucs") as string[])[0]]] : [])));
 
     let cargados = 0;
     for (const { ruta, d } of dictamenes) {
@@ -67,13 +87,15 @@ async function main() {
       const presupuestos = d.fuentes.flatMap((f, columna) => {
         if (!f) return [];
         const nombre = f.nombre_fuente ?? f.nombre;
-        const c = cruzarFuente({ nombre_fuente: nombre, rucs: f.rucs ?? [], rucs_solicitud: f.rucs_solicitud ?? [] }, indice, rucConvocante.get(d.id_llamado!) ?? null);
+        const citado = idCitado(nombre);
+        const c: { ruc: string; cruce: string; ruc_documento?: string } | null = citado && ganadorDe.has(citado) ? { ruc: ganadorDe.get(citado)!, cruce: "adjudicado" }
+          : cruzarFuente({ nombre_fuente: nombre, rucs: f.rucs ?? [], rucs_solicitud: f.rucs_solicitud ?? [] }, indice, rucConvocante.get(d.id_llamado!) ?? null);
         return [{ columna, nombre, archivo: f.nombre, parte: f.parte, filas_igual: r.referencialIgualAFuente[columna] ?? 0, simetricas: r.simetricas[columna] ?? 0, ...c }];
       });
       await driver.executeQuery(
         `MERGE (d:DictamenCosto {sha256: $sha256})
          SET d.archivo = $archivo, d.pdf = $pdf, d.id_llamado = $id_llamado, d.filas = $filas, d.validas = $validas,
-             d.columnas = $columnas, d.igual = $igual, d.dispersion = $dispersion, d.simetricas = $simetricas, d.nombres_fuente = $nombres,
+             d.columnas = $columnas, d.igual = $igual, d.no_promedia = $no_promedia, d.igual_no_promedia = $igual_no_promedia, d.derivadas = $derivadas, d.dispersion = $dispersion, d.simetricas = $simetricas, d.nombres_fuente = $nombres,
              d.cantidades = $cantidades, d.referenciales = $referenciales, d.descripciones = $descripciones,
              d.fuente = $fuente, d.fecha_carga = datetime()
          WITH d
@@ -90,7 +112,8 @@ async function main() {
              u.parte = p.parte, u.filas_igual = p.filas_igual, u.simetricas = p.simetricas`,
         {
           sha256: d.sha256, archivo: ruta, pdf: d.pdf, id_llamado: d.id_llamado, filas: r.filas, validas: r.validas,
-          columnas: r.columnas, igual: r.referencialIgualAFuente, dispersion: r.dispersion ?? null, simetricas: r.simetricas,
+          columnas: r.columnas, igual: r.referencialIgualAFuente,
+          no_promedia: r.noPromedia ?? 0, igual_no_promedia: r.igualNoPromedia ?? [], derivadas: JSON.stringify(r.derivadas ?? []), dispersion: r.dispersion ?? null, simetricas: r.simetricas,
           nombres: Array.from({ length: r.columnas ?? 0 }, (_, c) => d.fuentes[c]?.nombre_fuente ?? d.fuentes[c]?.nombre ?? null).map((n) => n ?? ""),
           cantidades: usables.map((f) => (Number.isFinite(f.cantidad) ? f.cantidad : 0)), // 0: planilla sin cantidad
           referenciales: usables.map((f) => f.referencial),

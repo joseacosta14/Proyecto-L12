@@ -27,6 +27,15 @@
  *   adjudicados del OCDS).
  * - Un nivel menos con menos de 10 filas comprobadas (`minFilasPlenas`): pocas filas pueden
  *   coincidir por redondeo o por ítems de precio fijo.
+ * - Sin alerta si dos columnas empatan en filas iguales al referencial: no hay una sola fuente.
+ *
+ * Además de las filas con el promedio comprobado, cuentan las filas en que el "promedio" declarado es
+ * exactamente el precio de una fuente sin ser el promedio de ellas (ANNP, 474763: 48 filas en que el
+ * referencial es el presupuesto de Lemuria y no promedia nada). También suben a alta:
+ * - que otra fuente salga de una por una diferencia o un factor constante en muchas filas (los
+ *   presupuestos no son independientes: Policía, 464541, CR = contrato de Lemuria + 50 Gs);
+ * - que otra de las fuentes haya ganado el llamado (ANNP, 474763: ganó Jeroviapy, uno de los tres
+ *   presupuestos).
  */
 import type { Session } from "neo4j-driver";
 import type { Alerta, Detector, Nivel } from "./tipos.js";
@@ -90,6 +99,11 @@ export interface FilaB10 {
     /** Mediana de (fuente más cara − más barata) / referencial; null si no se calculó. */
     dispersion?: number | null;
     nombres_fuente: string[];
+    /** Filas en que el "promedio" declarado es una fuente y no promedia; por columna, cuántas de cada una. */
+    no_promedia?: number | null;
+    igual_no_promedia?: number[] | null;
+    /** JSON de `FuenteDerivada[]` (src/etl/fuentes/dictamen.ts). */
+    derivadas?: string | null;
     cantidades: number[];
     referenciales: number[];
   };
@@ -101,7 +115,7 @@ export interface FilaB10 {
 
 const QUERY = `
 MATCH (inst:Institucion)-[:CONVOCA]->(l:Licitacion)-[:TIENE_DICTAMEN]->(d:DictamenCosto)
-WHERE d.validas >= $minFilas
+WHERE d.validas + coalesce(d.no_promedia, 0) >= $minFilas
 CALL (l, d, inst) {
   OPTIONAL MATCH (d)-[u:USA_PRESUPUESTO]->(e:Empresa)
   WITH l, inst, u, e WHERE e IS NOT NULL
@@ -133,7 +147,8 @@ RETURN elementId(l) AS elementId, l.ocid AS ocid, coalesce(l.id_llamado, d.id_ll
        toString(l.fecha_publicacion) AS fecha_publicacion, l.monto_estimado AS monto_estimado, l.numero_oferentes AS numero_oferentes,
        inst.id_dncp AS institucion_id, inst.nombre AS institucion,
        {archivo: d.archivo, sha256: d.sha256, filas: d.filas, validas: d.validas, igual: d.igual, simetricas: d.simetricas, dispersion: d.dispersion,
-        nombres_fuente: d.nombres_fuente, cantidades: d.cantidades, referenciales: d.referenciales} AS dictamen,
+        nombres_fuente: d.nombres_fuente, no_promedia: d.no_promedia, igual_no_promedia: d.igual_no_promedia, derivadas: d.derivadas,
+        cantidades: d.cantidades, referenciales: d.referenciales} AS dictamen,
        presupuestos, ganadores, items, d.fuente AS fuente
 `;
 
@@ -168,16 +183,35 @@ const pct = (a: number, b: number) => `${Math.round((100 * a) / b)} %`;
 const fmtFactor = (f: number) => `× ${f.toLocaleString("es-PY", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`;
 
 /** Convierte una fila del grafo en una alerta, o null si el referencial sí promedia. Función pura. */
+interface Derivada { columna: number; base: number; tipo: "diferencia" | "factor"; valor: number; filas: number; de: number }
+
+function leerDerivadas(json: string | null | undefined): Derivada[] {
+  if (!json) return [];
+  try { return JSON.parse(json) as Derivada[]; } catch { return []; }
+}
+
 export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta | null {
   const d = f.dictamen;
-  if (d.validas < p.minFilas || !d.igual.length) return null;
-  const c = d.igual.reduce((m, v, k, a) => (v > a[m] ? k : m), 0);
-  const igual = d.igual[c];
-  if (igual / d.validas < p.minProporcion) return null;
+  const noProm = d.no_promedia ?? 0;
+  const igualNo = d.igual_no_promedia ?? [];
+  const filas = d.validas + noProm;
+  if (filas < p.minFilas || !d.igual.length) return null;
+  const total = d.igual.map((v, k) => v + (igualNo[k] ?? 0));
+  const c = total.reduce((m, v, k, a) => (v > a[m] ? k : m), 0);
+  const igual = total[c];
+  if (igual / filas < p.minProporcion) return null;
+  // Si otra columna coincide con el referencial las mismas veces, no es "una sola fuente": las fuentes son
+  // copias entre sí o del referencial (un cuadro de ofertas iguales; la planilla de la Policía antes de
+  // quitar la columna de la convocante).
+  if (total.some((v, k) => k !== c && v === igual)) return null;
 
   const pres = f.presupuestos.find((x) => x.columna === c) ?? null;
-  const nombreFuente = pres ? `${nombreEmpresa(pres)}${pres.nombre && pres.razon_social && !pres.razon_social.toUpperCase().includes(pres.nombre.toUpperCase()) ? ` («${pres.nombre}»)` : ""}`
-    : d.nombres_fuente[c] ? `«${d.nombres_fuente[c]}» (sin RUC en el grafo)` : `la columna ${c + 1} (fuente sin identificar)`;
+  const nombreColumna = (k: number) => {
+    const x = f.presupuestos.find((y) => y.columna === k);
+    return x ? `${nombreEmpresa(x)}${x.nombre && x.razon_social && !x.razon_social.toUpperCase().includes(x.nombre.toUpperCase()) ? ` («${x.nombre}»)` : ""}`
+      : d.nombres_fuente[k] ? `«${d.nombres_fuente[k]}» (sin RUC en el grafo)` : `la columna ${k + 1} (fuente sin identificar)`;
+  };
+  const nombreFuente = nombreColumna(c);
   const factor = factorAdjudicado(d.cantidades, d.referenciales, f.items);
   const conFactor = factor && factor.items >= p.minItemsFactor && factor.items / factor.cruzados >= p.minProporcion ? factor : null;
 
@@ -188,20 +222,33 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
     agravantes.push(`${nombreEmpresa(pres)} es contratista de ${f.institucion ?? "la convocante"}: ganó otras ${pres.ganadas_convocante} ` +
       `${pres.ganadas_convocante === 1 ? "licitación" : "licitaciones"}${pres.monto_convocante ? ` (${fmtGs(pres.monto_convocante)})` : ""}.`);
   }
+  const derivadas = leerDerivadas(d.derivadas);
+  if (derivadas.length) {
+    const fmt = (x: Derivada) => x.tipo === "diferencia"
+      ? `${nombreColumna(x.columna)} es ${nombreColumna(x.base)} ${x.valor >= 0 ? "+" : "−"} ${fmtGs(Math.abs(x.valor))}`
+      : `${nombreColumna(x.columna)} es ${nombreColumna(x.base)} × ${x.valor.toLocaleString("es-PY", { maximumFractionDigits: 4 })}`;
+    agravantes.push(`Las fuentes no son independientes: ${derivadas.map((x) => `${fmt(x)} en ${x.filas} de ${x.de} filas`).join("; ")}, con precios distintos en cada ítem.`);
+  }
+  const otraGano = f.presupuestos.find((x) => x.columna !== c && x.gano_aqui);
+  if (otraGano) agravantes.push(`${nombreEmpresa(otraGano)}, que dio otro de los presupuestos de la referencia, ganó este llamado.`);
   if (conFactor) {
     agravantes.push(conFactor.factor === 1
       ? `El precio adjudicado es el referencial, al guaraní, en ${conFactor.items} de ${conFactor.cruzados} ítems cruzados con el OCDS.`
       : `El precio adjudicado es el referencial ${fmtFactor(conFactor.factor)} en ${conFactor.items} de ${conFactor.cruzados} ítems cruzados con el OCDS: un factor constante.`);
   }
   let nivel: Nivel = agravantes.length ? "alta" : "media";
-  const pocas = d.validas < p.minFilasPlenas;
+  const pocas = filas < p.minFilasPlenas;
   if (pocas) nivel = bajarNivel(nivel);
 
   const otras = f.presupuestos.filter((x) => x.columna !== c);
   const sim = d.simetricas[c] ?? 0;
+  const igualComprobadas = d.igual[c] ?? 0, igualNoProm = igualNo[c] ?? 0;
   const motivos = [
-    `En el dictamen de estimación de costos, el precio referencial es exactamente el de ${nombreFuente} en ${igual} de ${d.validas} filas ` +
-      `con el promedio comprobado (${pct(igual, d.validas)}): el "promedio" no promedia nada.`,
+    noProm
+      ? `En el dictamen de estimación de costos, el precio referencial es exactamente el de ${nombreFuente} en ${igual} de ${filas} filas (${pct(igual, filas)}): ` +
+        `en ${igualComprobadas} de ${d.validas} filas con el promedio comprobado, y en ${igualNoProm} de ${noProm} filas en que el "promedio" declarado ni siquiera es el promedio de las fuentes.`
+      : `En el dictamen de estimación de costos, el precio referencial es exactamente el de ${nombreFuente} en ${igual} de ${d.validas} filas ` +
+        `con el promedio comprobado (${pct(igual, d.validas)}): el "promedio" no promedia nada.`,
   ];
   if (sim) motivos.push(`En ${sim} de esas filas las otras fuentes quedan a la misma distancia por arriba y por abajo de ese precio.`);
   if (d.dispersion != null && d.dispersion < p.maxDispersionIdenticas) {
@@ -210,14 +257,20 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
   motivos.push(...agravantes);
   if (otras.length) {
     motivos.push(`Las otras fuentes con empresa en el grafo: ${otras.map((x) => nombreEmpresa(x) +
-      `${x.ganadas_convocante ? ` (ganó ${x.ganadas_convocante} de la convocante)` : ""}${x.oferto_aqui ? " (ofertó aquí)" : ""}`).join("; ")}.`);
+      `${x.ganadas_convocante ? ` (ganó ${x.ganadas_convocante} de la convocante)` : ""}${x.gano_aqui ? " (ganó este llamado)" : x.oferto_aqui ? " (ofertó aquí)" : ""}` +
+      `${x.cruce === "adjudicado" ? " (precios de un contrato suyo)" : ""}`).join("; ")}.`);
   }
   if (f.ganadores.length) {
     motivos.push(`${f.numero_oferentes === 1 ? "Único oferente y ganador" : "Ganó"}: ${f.ganadores.map((g) => `${nombreEmpresa(g)}${g.monto ? ` (${fmtGs(g.monto)})` : ""}`).join("; ")}.`);
   }
-  if (pres?.cruce === "nombre") motivos.push("La empresa del presupuesto se identificó por el nombre (el documento no trae su RUC): confirmarla.");
-  if (pocas) motivos.push(`Solo ${d.validas} filas comprobadas: pocas para descartar la casualidad. Se baja un nivel.`);
-  motivos.push("Las filas salen del OCR del escaneo, validadas con su propia aritmética: cotejar cada una con el documento antes de concluir.");
+  const porNombre = f.presupuestos.filter((x) => x.cruce === "nombre" || x.cruce === "palabra");
+  if (porNombre.length) {
+    motivos.push(`Identificadas por el nombre, sin RUC en el documento: ${porNombre.map((x) => `${nombreEmpresa(x)}${x.nombre ? ` («${x.nombre}»)` : ""}`).join("; ")}. Confirmarlas.`);
+  }
+  if (pocas) motivos.push(`Solo ${filas} filas comprobadas: pocas para descartar la casualidad. Se baja un nivel.`);
+  motivos.push(noProm
+    ? "Las filas salen del OCR del escaneo; las que promedian están validadas con su propia aritmética, las que no promedian no tienen esa comprobación: cotejar cada una con el documento antes de concluir."
+    : "Las filas salen del OCR del escaneo, validadas con su propia aritmética: cotejar cada una con el documento antes de concluir.");
 
   const involucra = [...new Set([...f.presupuestos.map((x) => x.ruc), ...f.ganadores.map((g) => g.ruc)])];
   const { elementId, fuente, items, dictamen, presupuestos, ganadores, ...licitacion } = f;
@@ -233,8 +286,10 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
     evidencia: {
       licitacion, presupuestos, ganadores,
       dictamen: { archivo: dictamen.archivo, sha256: dictamen.sha256, filas: dictamen.filas, validas: dictamen.validas,
-        igual: dictamen.igual, simetricas: dictamen.simetricas, dispersion: dictamen.dispersion ?? null, nombres_fuente: dictamen.nombres_fuente },
-      columna: c + 1, filas_igual: igual, proporcion: Math.round((1000 * igual) / d.validas) / 1000,
+        igual: dictamen.igual, simetricas: dictamen.simetricas, dispersion: dictamen.dispersion ?? null, nombres_fuente: dictamen.nombres_fuente,
+        no_promedia: noProm, igual_no_promedia: igualNo },
+      columna: c + 1, filas_igual: igual, proporcion: Math.round((1000 * igual) / filas) / 1000,
+      derivadas,
       factor_adjudicado: factor,
     },
     fuentes: fuente ? [fuente] : [],

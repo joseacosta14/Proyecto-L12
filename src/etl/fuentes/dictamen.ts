@@ -18,6 +18,9 @@ export type EstadoFila =
                   // escaneo dice 56.000 y 62.000, y el presupuesto de MF, 26.100 y 32.100. Cotejar siempre.
   | "promedio"    // solo cierra el promedio (el total está mal leído, cortado o falta)
   | "total"       // solo cierra el total (alguna fuente está mal leída y no se puede despejar)
+  | "no_promedia" // el "promedio" declarado es exactamente el precio de una fuente y no es el promedio de
+                  // ellas (ANNP, 474763: Jeroviapy es 7/8 de Fenar, Lemuria 11/12, y el "promedio" es Lemuria).
+                  // Con 3 fuentes o más, o con el total confirmado. Puede ser un error del OCR: cotejar.
   | "invalida";
 
 export interface FilaDictamen {
@@ -94,9 +97,53 @@ function digitosDistintos(a: number, b: number): number {
  * enteros menores que 100, y con solo las últimas 2 a 4 fuentes. Que una variante cualquiera cierre el
  * promedio al guaraní y además el total por casualidad es muy improbable.
  */
-const ORDEN: EstadoFila[] = ["valida", "reparada", "promedio", "total", "invalida"];
+const ORDEN: EstadoFila[] = ["valida", "reparada", "promedio", "no_promedia", "total", "invalida"];
+
+/**
+ * Planillas con precio unitario y total por fuente (Policía, 464541: la planilla de la convocante, cada
+ * fuente y el promedio, todos con unitario y total). Si los montos vienen de a pares (u, u × cantidad),
+ * devuelve los unitarios. Un 0 suelto es una fuente sin precio en esa fila y se descarta (la columna
+ * del contrato 456151 está en 0 en casi todas las filas). Null si no todos los montos forman pares.
+ */
+export function aUnitarios(cant: number, montos: number[]): number[] | null {
+  if (!Number.isFinite(cant) || cant <= 0) return null;
+  const out: number[] = [];
+  for (let i = 0; i < montos.length;) {
+    const u = montos[i], t = montos[i + 1];
+    if (u > 0 && t !== undefined && Math.abs(u * cant - t) <= Math.max(2, t * 0.0005)) { out.push(u); i += 2; }
+    else if (u === 0) i++;
+    else return null;
+  }
+  return out.length >= 3 ? out : null;
+}
+
+/** Referencial que es exactamente el precio de una sola de las fuentes, sin ser su promedio. */
+function noPromedia(fuentes: number[], referencial: number): boolean {
+  const media = fuentes.reduce((s, x) => s + x, 0) / fuentes.length;
+  if (fuentes.length < 2 || Math.abs(media - referencial) <= 1) return false;
+  // Precios de la misma magnitud: un 0, un número de ítem o una cantidad mezclados con los precios
+  // (filas de una lista de ofertas, como [125.000, 1, 4.163.000]) no son una planilla de fuentes.
+  if (Math.min(...fuentes) < 100 || Math.max(...fuentes) / Math.min(...fuentes) > 10) return false;
+  const i = fuentes.indexOf(referencial);
+  if (i < 0 || fuentes.lastIndexOf(referencial) !== i) return false;
+  // Los renglones de un presupuesto (mano de obra + materiales = unitario, y el total con cantidad 1)
+  // no son de la planilla: ahí el "referencial" es la suma de las otras columnas.
+  const resto = fuentes.filter((_, j) => j !== i).reduce((s, x) => s + x, 0);
+  return Math.abs(resto - referencial) > 1;
+}
 
 function interpretar(cant: number, montos: number[]): Pick<FilaDictamen, "fuentes" | "referencial" | "total" | "estado" | "correccion"> {
+  // Unitario y total por fuente: el último par es el referencial y su total.
+  const unit = aUnitarios(cant, montos);
+  if (unit) {
+    const referencial = unit.at(-1)!, total = Math.round(referencial * cant);
+    for (let k = unit.length - 1; k >= 2; k--) {
+      const fuentes = unit.slice(unit.length - 1 - k, -1);
+      if (validarFila(cant, fuentes, referencial, total).estado === "valida") return { fuentes, referencial, total, estado: "valida" };
+    }
+    const fuentes = unit.slice(0, -1);
+    if (noPromedia(fuentes, referencial)) return { fuentes, referencial, total, estado: "no_promedia" };
+  }
   const variantes: number[][] = [montos];
   const sinChicos = montos.filter((m) => m >= 100);
   if (sinChicos.length !== montos.length && sinChicos.length >= 3) variantes.push(sinChicos);
@@ -136,6 +183,16 @@ function interpretar(cant: number, montos: number[]): Pick<FilaDictamen, "fuente
           }
         }
       }
+    }
+  }
+  // Ninguna variante promedia: ¿el "promedio" declarado es una de las fuentes? Con el total confirmado
+  // basta con 2 fuentes; sin total, hacen falta 3, como para el promedio.
+  if (!mejor || ORDEN.indexOf((mejor as Lectura).estado) > ORDEN.indexOf("no_promedia")) {
+    const conTotal = montos.length >= 4 && Number.isFinite(cant) && Math.abs(cant * montos.at(-2)! - montos.at(-1)!) <= Math.max(2, montos.at(-1)! * 0.0005);
+    const fuentes = conTotal ? montos.slice(0, -2) : montos.slice(0, -1);
+    const referencial = conTotal ? montos.at(-2)! : montos.at(-1)!;
+    if (fuentes.length >= (conTotal ? 2 : 3) && noPromedia(fuentes, referencial)) {
+      mejor = { fuentes, referencial, total: conTotal ? montos.at(-1)! : null, estado: "no_promedia" };
     }
   }
   // Sin cantidad no hay total que confirme: con menos de 3 fuentes cierran por casualidad los cuadros de
@@ -243,7 +300,74 @@ export function leerDictamen(paginas: { pagina: number; renglones: Renglon[] }[]
     }
     out.push(...items.map((i) => i.fila));
   }
-  return out;
+  return quitarColumnaCopia(out);
+}
+
+const COMPROBADA = new Set<EstadoFila>(["valida", "reparada", "promedio"]);
+
+/**
+ * Hay planillas que empiezan con el precio de la propia convocante, que es el referencial copiado
+ * (Policía, 464541: "Planilla de especificaciones técnicas y precios" a la izquierda y el cálculo del
+ * promedio a la derecha). Esa columna no es una fuente. Se quita la primera columna si es igual al
+ * referencial en el 90 % de las filas comprobadas, otra columna también lo es, y sin ella el promedio
+ * sigue cerrando. Con una sola columna igual al referencial no se toca: es justamente lo que busca B10.
+ */
+export function quitarColumnaCopia(filas: FilaDictamen[]): FilaDictamen[] {
+  const comprobadas = filas.filter((f) => COMPROBADA.has(f.estado) && f.fuentes.length >= 3);
+  const cuenta = new Map<number, number>();
+  for (const f of comprobadas) cuenta.set(f.fuentes.length, (cuenta.get(f.fuentes.length) ?? 0) + 1);
+  const n = [...cuenta.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (!n) return filas;
+  const del = comprobadas.filter((f) => f.fuentes.length === n);
+  const igual = (k: number) => del.filter((f) => f.fuentes[k] === f.referencial).length / del.length;
+  const otra = Array.from({ length: n - 1 }, (_, k) => igual(k + 1)).some((x) => x >= 0.9);
+  const cierra = del.filter((f) => {
+    const resto = f.fuentes.slice(1);
+    return Math.abs(resto.reduce((s, x) => s + x, 0) / resto.length - f.referencial) <= 1;
+  }).length / del.length;
+  if (igual(0) < 0.9 || !otra || cierra < 0.9) return filas;
+  return filas.map((f) => {
+    if (f.fuentes.length !== n || f.fuentes[0] !== f.referencial) return f;
+    const fuentes = f.fuentes.slice(1);
+    if (f.estado === "no_promedia") return noPromedia(fuentes, f.referencial) ? { ...f, fuentes } : { ...f, fuentes, estado: "invalida" as const };
+    if (!COMPROBADA.has(f.estado)) return { ...f, fuentes };
+    const v = f.total !== null ? validarFila(f.cantidad, fuentes, f.referencial, f.total) : null;
+    const media = fuentes.reduce((s, x) => s + x, 0) / fuentes.length;
+    const estado: EstadoFila = v?.estado === "valida" ? "valida" : Math.abs(media - f.referencial) <= 1 ? "promedio" : noPromedia(fuentes, f.referencial) ? "no_promedia" : "invalida";
+    return { ...f, fuentes, estado, correccion: undefined };
+  });
+}
+
+/**
+ * Nombres de las fuentes en el encabezado de la planilla: el renglón con "PROMEDIO" (o "COSTO FINAL")
+ * y, antes, un grupo de palabras por columna, separados por espacios anchos (ANNP, 474763:
+ * "Ítem Descripción de bien, obra o servicio JEROVIAPY LEMURIA FENAR PROMEDIO DE LOS TRES").
+ * Se descartan los grupos de palabras de encabezado. Devuelve los últimos `columnas` nombres antes del
+ * promedio, o null si no alcanzan.
+ */
+const DE_ENCABEZADO = /^(item|ítem|n[°º]?|descripci[oó]n|del?|bien|bienes|obras?|o|y|servicios?|c[oó]digo|cat[aá]logo|u\.?m\.?|unidad|medida|cant\.?|cantidad|precios?|unitarios?|totale?s?|referencial|rubro|especificaciones|t[eé]cnicas|la|los|las|el|,)$/i;
+
+export function nombresDeColumnas(paginas: { renglones: Renglon[] }[], columnas: number): string[] | null {
+  if (columnas < 1) return null;
+  for (const { renglones } of paginas) {
+    for (const fila of filasPorAltura(renglones)) {
+      const ps = fila.flatMap((r) => r.palabras).sort((a, b) => a.x - b.x);
+      const iProm = ps.findIndex((p) => /promedio|costo\s*final/i.test(p.texto) || (/^costo$/i.test(p.texto)));
+      if (iProm < 1) continue;
+      const alto = ps.reduce((s, p) => s + p.alto, 0) / ps.length;
+      const grupos: string[][] = [];
+      for (let i = 0; i < iProm; i++) {
+        const p = ps[i], prev = ps[i - 1];
+        if (!prev || p.x - (prev.x + prev.ancho) > 1.5 * alto) grupos.push([]);
+        grupos.at(-1)!.push(limpiar(p.texto));
+      }
+      const nombres = grupos
+        .map((g) => g.filter((w) => w && !DE_ENCABEZADO.test(w.replace(/[,.;:]+$/, ""))).join(" ").trim())
+        .filter((n) => /\p{L}{2,}/u.test(n));
+      if (nombres.length >= columnas) return nombres.slice(-columnas);
+    }
+  }
+  return null;
 }
 
 export interface ResumenDictamen {
@@ -260,6 +384,69 @@ export interface ResumenDictamen {
    * 464541 de la Policía difieren en 50 Gs por ítem (0,003 %).
    */
   dispersion: number | null;
+  /** Filas en que el "promedio" declarado es exactamente una fuente y no es el promedio (estado "no_promedia"). */
+  noPromedia: number;
+  /** Por columna: en cuántas de esas filas el referencial es el precio de esa fuente. */
+  igualNoPromedia: number[];
+  /**
+   * Fuentes que salen de otra: la diferencia o el cociente con otra columna es el mismo en muchas filas
+   * con precios distintos (Policía, 464541: CR es el contrato de Lemuria + 50 Gs y CMGV + 100 Gs; ANNP,
+   * 474763: Jeroviapy es Fenar × 0,875 y Lemuria Fenar × 0,9167). Columnas desde 0.
+   */
+  derivadas: FuenteDerivada[];
+}
+
+export interface FuenteDerivada {
+  columna: number;
+  base: number;
+  tipo: "diferencia" | "factor";
+  /** Lo que se suma (en Gs) o el factor (redondeado a 4 decimales). */
+  valor: number;
+  filas: number;
+  de: number;
+}
+
+/** Al menos tantas filas, y esta parte de las filas comparadas, para decir que una fuente sale de otra. */
+const MIN_FILAS_DERIVADA = 8;
+const MIN_PARTE_DERIVADA = 0.3;
+
+export function fuentesDerivadas(filas: FilaDictamen[], columnas: number): FuenteDerivada[] {
+  const del = filas.filter((f) => f.fuentes.length === columnas);
+  const out: FuenteDerivada[] = [];
+  for (let a = 0; a < columnas; a++) {
+    for (let b = 0; b < columnas; b++) {
+      if (a === b) continue;
+      const pares = del.map((f) => [f.fuentes[a], f.fuentes[b]]).filter(([x, y]) => x > 0 && y > 0 && x !== y);
+      if (pares.length < MIN_FILAS_DERIVADA) continue;
+      for (const tipo of ["diferencia", "factor"] as const) {
+        if (tipo === "diferencia" && b < a) continue; // la diferencia se cuenta una vez por par
+        const cuenta = new Map<number, [number, number][]>();
+        for (const [x, y] of pares) {
+          const v = tipo === "diferencia" ? y - x : Math.round((1e4 * y) / x) / 1e4;
+          cuenta.set(v, [...(cuenta.get(v) ?? []), [x, y]]);
+        }
+        const [mejor] = [...cuenta.entries()].sort((p, q) => q[1].length - p[1].length);
+        if (!mejor) continue;
+        const [valor, filasV] = mejor;
+        // Distintos ítems con el mismo precio no cuentan dos veces, y precios redondos (de a mil) con la
+        // misma diferencia pueden ser casualidad: hace falta un precio no redondo en la mitad de los pares
+        // (en la Policía, el contrato de Lemuria es redondo, 1.495.000, y los derivados no, 1.495.050).
+        const distintos = new Set(filasV.map(([x]) => x)).size;
+        const noRedondos = filasV.filter(([x, y]) => x % 1000 !== 0 || y % 1000 !== 0).length;
+        if (distintos < MIN_FILAS_DERIVADA || filasV.length / pares.length < MIN_PARTE_DERIVADA || noRedondos < filasV.length / 2) continue;
+        if (tipo === "factor" && Math.abs(valor - 1) < 0.001) continue;
+        out.push({ columna: b, base: a, tipo, valor, filas: filasV.length, de: pares.length });
+      }
+    }
+  }
+  // Una relación por columna: la de más filas. Con una diferencia, b sale de a; con un factor, se
+  // queda la que tiene el factor menor que 1 o la diferencia positiva, para no repetirla al revés.
+  const porColumna = new Map<number, FuenteDerivada>();
+  for (const d of out.sort((p, q) => q.filas - p.filas)) {
+    if (d.tipo === "factor" && d.valor > 1 && out.some((e) => e.tipo === "factor" && e.columna === d.base && e.base === d.columna)) continue;
+    if (!porColumna.has(d.columna)) porColumna.set(d.columna, d);
+  }
+  return [...porColumna.values()].sort((p, q) => p.columna - q.columna);
 }
 
 /**
@@ -269,8 +456,10 @@ export interface ResumenDictamen {
  */
 export function resumirDictamen(filas: FilaDictamen[]): ResumenDictamen {
   const validas = filas.filter((f) => f.estado === "valida" || f.estado === "reparada" || f.estado === "promedio");
+  // Columnas: las más frecuentes entre las filas comprobadas o, si no hay, entre las que no promedian.
   const cuenta = new Map<number, number>();
-  for (const f of validas) cuenta.set(f.fuentes.length, (cuenta.get(f.fuentes.length) ?? 0) + 1);
+  const base = validas.length ? validas : filas.filter((f) => f.estado === "no_promedia");
+  for (const f of base) cuenta.set(f.fuentes.length, (cuenta.get(f.fuentes.length) ?? 0) + 1);
   const columnas = [...cuenta.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   const igual = Array(columnas ?? 0).fill(0), sim = Array(columnas ?? 0).fill(0);
   for (const f of validas) {
@@ -285,7 +474,12 @@ export function resumirDictamen(filas: FilaDictamen[]): ResumenDictamen {
   const rangos = validas.filter((f) => f.referencial > 0 && f.fuentes.length >= 2)
     .map((f) => (Math.max(...f.fuentes) - Math.min(...f.fuentes)) / f.referencial).sort((a, b) => a - b);
   const dispersion = rangos.length ? Math.round(1e5 * rangos[Math.floor(rangos.length / 2)]) / 1e5 : null;
-  return { filas: filas.length, validas: validas.length, columnas, referencialIgualAFuente: igual, simetricas: sim, dispersion };
+  const noProm = filas.filter((f) => f.estado === "no_promedia" && f.fuentes.length === columnas);
+  const igualNo = Array(columnas ?? 0).fill(0);
+  for (const f of noProm) f.fuentes.forEach((x, i) => { if (x === f.referencial) igualNo[i]++; });
+  const derivadas = columnas ? fuentesDerivadas([...validas, ...noProm], columnas) : [];
+  return { filas: filas.length, validas: validas.length, columnas, referencialIgualAFuente: igual, simetricas: sim, dispersion,
+    noPromedia: noProm.length, igualNoPromedia: igualNo, derivadas };
 }
 
 /**
@@ -318,12 +512,19 @@ export function idLlamadoDeRuta(ruta: string): string | null {
 /**
  * Nombre del oferente a partir del nombre del archivo de su presupuesto:
  * "PRESUPUESTO DE LA EMPRESA CSE CONSTRUCCIONES" → "CSE CONSTRUCCIONES",
- * "PRESUPUESTO Y SOLICITUD DE PRESUPUESTO MF CONSTRUCCIONES" → "MF CONSTRUCCIONES".
+ * "PRESUPUESTO Y SOLICITUD DE PRESUPUESTO MF CONSTRUCCIONES" → "MF CONSTRUCCIONES",
+ * "5. Presupuesto_Trece Representaciones y Servicios_ok" → "Trece Representaciones y Servicios".
  */
 export function nombreDePresupuesto(archivo: string): string {
   return archivo
     .replace(/\.(ocr\.)?(txt|json|pdf)$/i, "")
+    // "5. Presupuesto_Trece Representaciones y Servicios_ok" (Yguazú, 459905)
+    .replace(/_/g, " ")
+    .replace(/^\s*\d{1,2}\s*[.)-]\s*/, "")
+    .replace(/\s+ok\s*$/i, "")
     .replace(/\b(y\s+)?(solicitud\s+de\s+)?presupuesto\b/gi, " ")
+    .replace(/\b(precios?\s+referencia(l|les)?|cotizaci[oó]n)\b/gi, " ")
+    .replace(/[\s_-]+$/, "")
     .replace(/^\s*(de\s+)?(la\s+)?(empresa\s+)?(del?\s+)?/i, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -337,8 +538,11 @@ export interface EmpresaParaCruce {
 
 export interface CruceFuente {
   ruc: string;
-  /** "ruc": por el RUC del presupuesto o de la solicitud; "nombre": por el nombre, exacto y único (más débil). */
-  cruce: "ruc" | "nombre";
+  /**
+   * "ruc": por el RUC del presupuesto o de la solicitud; "nombre": por el nombre, exacto y único (más débil);
+   * "palabra": una palabra propia del nombre ("LEMURIA") está en la razón social de una sola empresa (el más débil).
+   */
+  cruce: "ruc" | "nombre" | "palabra";
   /** El RUC del documento, si su dígito verificador no es el del grafo (error del OCR o del documento). */
   ruc_documento?: string;
 }
@@ -354,6 +558,7 @@ function nombresDeEmpresa(razon: string | null): string[] {
 export function indiceEmpresas(empresas: EmpresaParaCruce[]) {
   const porNumero = new Map<string, string[]>();
   const porNombre = new Map<string, Set<string>>();
+  const porPalabra = new Map<string, Set<string>>();
   for (const e of empresas) {
     const n = /^(\d+)-\d$/.exec(e.ruc)?.[1];
     if (n) porNumero.set(n, [...(porNumero.get(n) ?? []), e.ruc]);
@@ -361,9 +566,15 @@ export function indiceEmpresas(empresas: EmpresaParaCruce[]) {
       const s = porNombre.get(nombre) ?? new Set<string>();
       s.add(e.ruc);
       porNombre.set(nombre, s);
+      for (const w of new Set(nombre.split(" "))) {
+        if (w.length < 5) continue;
+        const sp = porPalabra.get(w) ?? new Set<string>();
+        sp.add(e.ruc);
+        porPalabra.set(w, sp);
+      }
     }
   }
-  return { porNumero, porNombre };
+  return { porNumero, porNombre, porPalabra };
 }
 
 /**
@@ -397,5 +608,21 @@ export function cruzarFuente(
   const nombres = [fuente.nombre_fuente, ...fuente.nombre_fuente.split(/\s+-\s+|-/)].map((n) => normalizeName(n)).filter((n) => n.length >= 6);
   const hallados = new Set<string>();
   for (const n of nombres) for (const r of indice.porNombre.get(n) ?? []) hallados.add(r);
-  return hallados.size === 1 ? { ruc: [...hallados][0], cruce: "nombre" } : null;
+  if (hallados.size === 1) return { ruc: [...hallados][0], cruce: "nombre" };
+  if (hallados.size > 1) return null;
+  // El encabezado de la planilla trae nombres cortos ("LEMURIA" por Corporación Lemuria S.A.): cada
+  // palabra propia del nombre debe estar en la razón social, y una sola empresa debe tenerlas todas.
+  const propias = normalizeName(fuente.nombre_fuente).split(" ").filter((w) => w.length >= 5 && !PALABRAS_GENERICAS.has(w));
+  if (!propias.length) return null;
+  let comunes = null as Set<string> | null;
+  for (const w of propias) {
+    const s: Set<string> = indice.porPalabra.get(w) ?? new Set<string>();
+    comunes = comunes ? new Set([...comunes].filter((r: string) => s.has(r))) : s;
+  }
+  return comunes && comunes.size === 1 ? { ruc: [...comunes][0], cruce: "palabra" } : null;
 }
+
+/** Palabras que no identifican a una empresa: no sirven para el cruce por palabra. */
+const PALABRAS_GENERICAS = new Set(["CONSTRUCCIONES", "CONTRUCCIONES", "CONSTRUCTORA", "INGENIERIA", "EMPRESA", "EMPRENDIMIENTOS", "SERVICIOS",
+  "IMPORT", "IMPORTADORA", "COMERCIAL", "CORPORACION", "GRUPO", "INSUMOS", "CONSULTORIA", "INVERSIONES", "SOCIEDAD", "ANONIMA",
+  "PARAGUAY", "CONTRATO", "PRESUPUESTO", "PRECIOS", "REFERENCIAL", "REFERENCIALES", "POLICIA", "COTIZACION"]);

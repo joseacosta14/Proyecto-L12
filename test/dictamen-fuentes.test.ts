@@ -1,0 +1,145 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  aUnitarios, cruzarFuente, fuentesDerivadas, indiceEmpresas, leerDictamen, nombreDePresupuesto, nombresDeColumnas,
+  quitarColumnaCopia, resumirDictamen, type FilaDictamen,
+} from "../src/etl/fuentes/dictamen.js";
+import { alertaB10, type FilaB10 } from "../src/detectores/b10-referencia-dirigida.js";
+import type { Renglon } from "../src/etl/fuentes/ocr.js";
+
+// Casos de la revisión de la ANNP (474763) y la Policía (464541), 2026-12-28.
+
+let id = 0;
+function renglon(y: number, palabras: [string, number][], ancho = 60): Renglon {
+  id++;
+  return {
+    pagina: 1, bloque: id, parrafo: 1, linea: 1, texto: palabras.map((p) => p[0]).join(" "), confianza: 90,
+    palabras: palabras.map(([texto, x]) => ({ texto, x, y, ancho, alto: 40, confianza: 90 })),
+  };
+}
+
+function fila(fuentes: number[], referencial: number, estado: FilaDictamen["estado"] = "valida", cantidad = 1): FilaDictamen {
+  return { pagina: 1, y: 0, grupo: null, item: null, descripcion: "", unidad: null, cantidad, fuentes, referencial, total: referencial * cantidad, estado };
+}
+
+test("Dictamen: unitario y total por fuente, con una fuente en 0 (Policía, 464541)", () => {
+  // Planilla de la convocante, contrato 450223, contrato 456151 (vacío), CMGV, CR y promedio.
+  assert.deepEqual(
+    aUnitarios(30, [184_050, 5_521_500, 184_000, 5_520_000, 0, 184_100, 5_523_000, 184_050, 5_521_500, 184_050, 5_521_500]),
+    [184_050, 184_000, 184_100, 184_050, 184_050],
+  );
+  assert.equal(aUnitarios(30, [40_000, 63_000, 27_000, 43_333, 5_329_959]), null); // una planilla de unitarios solos
+  assert.equal(aUnitarios(NaN, [1, 1, 2, 2, 3, 3]), null);
+
+  const renglones = [renglon(100, [["3", 50], ["m2", 300], ["30,00", 400],
+    ...["184.050", "5.521.500", "184.000", "5.520.000", "0", "184.100", "5.523.000", "184.050", "5.521.500", "184.050", "5.521.500"]
+      .map((t, k) => [t, 500 + 150 * k] as [string, number])])];
+  const [f] = leerDictamen([{ pagina: 1, renglones }]);
+  // La primera columna es la planilla de la convocante (copia el referencial, como la de CR): se quita.
+  assert.equal(f.estado, "valida");
+  assert.deepEqual(f.fuentes, [184_000, 184_100, 184_050]);
+});
+
+test("Dictamen: se quita la columna de la convocante que copia el referencial", () => {
+  const filas = [1_495_050, 230_050, 184_050, 97_800, 23_050].map((x) => fila([x, x - 50, x + 50, x], x));
+  const sin = quitarColumnaCopia(filas);
+  assert.deepEqual(sin[0].fuentes, [1_495_000, 1_495_100, 1_495_050]);
+  assert.ok(sin.every((f) => f.estado === "valida"));
+  // Con una sola columna igual al referencial no se toca: es lo que busca B10 (Nueva Toledo).
+  const nt = [40_000, 25_000, 28_000, 50_000, 60_000].map((x) => fila([x, x - 1000, x + 1000], x));
+  assert.deepEqual(quitarColumnaCopia(nt), nt);
+});
+
+test("Dictamen: el \"promedio\" declarado que es una fuente y no promedia (ANNP, 474763)", () => {
+  const renglones = [
+    renglon(100, [["17", 50], ["Base", 150], ["1.764.000", 900], ["1.848.000", 1100], ["2.016.000", 1300], ["1.848.000", 1500]]),
+    // Renglón de un presupuesto: mano de obra + materiales = unitario, con cantidad 1 el total es igual.
+    renglon(200, [["57", 50], ["Puesta", 150], ["174.960", 900], ["262.440", 1100], ["437.400", 1300], ["437.400", 1500]]),
+    // Lista de ofertas: un número de ítem entre los precios.
+    renglon(300, [["24", 50], ["Cambio", 150], ["125.000", 900], ["1", 1000], ["4.163.000", 1100], ["4.163.000", 1300]]),
+  ];
+  const filas = leerDictamen([{ pagina: 1, renglones }]);
+  assert.equal(filas[0].estado, "no_promedia");
+  assert.deepEqual([filas[0].fuentes, filas[0].referencial], [[1_764_000, 1_848_000, 2_016_000], 1_848_000]);
+  assert.equal(filas[1].estado, "invalida");
+  assert.equal(filas[2].estado, "invalida");
+});
+
+test("Dictamen: fuentes que salen de otra por una diferencia o un factor constante", () => {
+  const base = [1_495_000, 230_000, 184_000, 57_500, 97_750, 23_000, 1_725_000, 690_000, 172_500, 2_800];
+  const policia = base.map((x) => fila([x, x + 100, x + 50], x + 50));
+  assert.deepEqual(fuentesDerivadas(policia, 3).map((d) => [d.columna, d.base, d.tipo, d.valor, d.filas]),
+    [[1, 0, "diferencia", 100, 10], [2, 0, "diferencia", 50, 10]]);
+
+  const fenar = [2_016_000, 503_820, 287_468, 750_594, 21_395, 52_945, 98_400, 45_209, 92_400, 213_840, 1_300_538, 824_350];
+  const annp = fenar.map((x) => fila([Math.round(x * 0.875), Math.round((x * 11) / 12), x], Math.round((x * 11) / 12), "no_promedia"));
+  const d = fuentesDerivadas(annp, 3);
+  assert.ok(d.some((x) => x.columna === 0 && x.base === 2 && x.tipo === "factor" && x.valor === 0.875));
+  assert.ok(d.some((x) => x.columna === 1 && x.base === 2 && x.tipo === "factor" && x.valor === 0.9167));
+  const r = resumirDictamen(annp);
+  assert.deepEqual([r.validas, r.noPromedia, r.igualNoPromedia], [0, 12, [0, 12, 0]]);
+
+  // Precios redondos con la misma diferencia (30.000, 40.000, 50.000) pueden ser casualidad.
+  const redondos = [20_000, 30_000, 40_000, 50_000, 60_000, 70_000, 80_000, 90_000, 100_000].map((x) => fila([x - 10_000, x, x + 10_000], x));
+  assert.deepEqual(fuentesDerivadas(redondos, 3), []);
+});
+
+test("Dictamen: nombres de las fuentes en el encabezado de la planilla", () => {
+  const renglones = [renglon(50, [["Ítem", 50], ["Descripción", 120], ["de", 190], ["bien,", 220], ["obra", 290], ["o", 360], ["servicio", 380],
+    ["JEROVIAPY", 900], ["LEMURIA", 1100], ["FENAR", 1300], ["PROMEDIO", 1500], ["DE", 1570], ["LOS", 1600]], 50)];
+  assert.deepEqual(nombresDeColumnas([{ renglones }], 3), ["JEROVIAPY", "LEMURIA", "FENAR"]);
+  assert.equal(nombresDeColumnas([{ renglones }], 4), null);
+});
+
+test("Dictamen: nombre de la fuente por el archivo y cruce por una palabra propia", () => {
+  assert.equal(nombreDePresupuesto("5. Presupuesto_Trece Representaciones y Servicios_ok.ocr.txt"), "Trece Representaciones y Servicios");
+  assert.equal(nombreDePresupuesto("CMGV PRECIOS REFERENCIAL -"), "CMGV");
+  const indice = indiceEmpresas([
+    { ruc: "80048624-2", razon_social: "CORPORACION LEMURIA S.A." },
+    { ruc: "80046192-4", razon_social: "JEROVIAPY S.R.L." },
+    { ruc: "1-1", razon_social: "CONSTRUCCIONES DEL SUR S.A." },
+    { ruc: "2-2", razon_social: "CONSTRUCCIONES DEL NORTE S.A." },
+  ]);
+  assert.deepEqual(cruzarFuente({ nombre_fuente: "LEMURIA", rucs: ["20048624-2"], rucs_solicitud: [] }, indice), { ruc: "80048624-2", cruce: "palabra" });
+  assert.equal(cruzarFuente({ nombre_fuente: "CONSTRUCCIONES", rucs: [], rucs_solicitud: [] }, indice), null);
+});
+
+function filaB10(over: Partial<FilaB10> = {}, dict: Partial<FilaB10["dictamen"]> = {}): FilaB10 {
+  return {
+    elementId: "l1", ocid: "ocds-03ad3f-474763-1", id_llamado: "474763", titulo: "Reparaciones menores en la terminal de Pedro Juan Caballero",
+    fecha_publicacion: "2025-09-30", monto_estimado: 1_003_158_277, numero_oferentes: 5,
+    institucion_id: "169", institucion: "Administración Nacional de Navegación y Puertos (ANNP)",
+    dictamen: {
+      archivo: "x_474763/antecedentes.dictamen.json", sha256: "abc", filas: 314, validas: 26,
+      igual: [0, 26, 0], simetricas: [0, 26, 0], nombres_fuente: ["JEROVIAPY", "LEMURIA", "FENAR"],
+      no_promedia: 48, igual_no_promedia: [1, 45, 2],
+      derivadas: JSON.stringify([{ columna: 1, base: 2, tipo: "factor", valor: 0.9167, filas: 42, de: 74 }]),
+      cantidades: [], referenciales: [], ...dict,
+    },
+    presupuestos: [
+      { columna: 0, nombre: "JEROVIAPY", ruc: "80046192-4", razon_social: "JEROVIAPY S.R.L.", cruce: "palabra",
+        oferto_aqui: true, gano_aqui: true, ganadas_convocante: 8, monto_convocante: 4_426_932_861 },
+    ],
+    ganadores: [{ ruc: "80046192-4", razon_social: "JEROVIAPY S.R.L.", monto: 794_339_911 }],
+    items: [],
+    fuente: "Dictamen",
+    ...over,
+  };
+}
+
+test("B10: cuentan las filas que no promedian; suben las fuentes derivadas y el presupuestista ganador", () => {
+  const a = alertaB10(filaB10())!;
+  assert.equal(a.nivel, "alta");
+  assert.match(a.motivos[0], /71 de 74 filas/);
+  assert.match(a.motivos[0], /45 de 48 filas en que el "promedio" declarado ni siquiera es el promedio/);
+  assert.ok(a.motivos.some((m) => /no son independientes: «LEMURIA» .* × 0,9167 en 42 de 74 filas/.test(m)));
+  assert.ok(a.motivos.some((m) => /JEROVIAPY S\.R\.L\., que dio otro de los presupuestos de la referencia, ganó este llamado/.test(m)));
+
+  // Sin derivadas ni presupuestista ganador, y sin empresa en la columna del referencial: media.
+  const b = alertaB10(filaB10({ presupuestos: [] }, { derivadas: "[]" }))!;
+  assert.equal(b.nivel, "media");
+});
+
+test("B10: sin alerta si dos columnas empatan con el referencial (cuadro de ofertas iguales)", () => {
+  assert.equal(alertaB10(filaB10({ presupuestos: [] }, { validas: 8, igual: [8, 8], simetricas: [0, 0], no_promedia: 0, igual_no_promedia: [0, 0], derivadas: "[]" })), null);
+});

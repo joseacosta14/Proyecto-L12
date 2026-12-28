@@ -19,7 +19,8 @@ import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { idLlamadoDeRuta, leerDictamen, nombreDePresupuesto, resumirDictamen, rucsEnTexto, type FilaDictamen } from "../src/etl/fuentes/dictamen.js";
+import { idLlamadoDeRuta, leerDictamen, nombreDePresupuesto, nombresDeColumnas, resumirDictamen, rucsEnTexto, type FilaDictamen } from "../src/etl/fuentes/dictamen.js";
+import { normalizeName } from "../src/etl/normalize.js";
 import { montosEn, renglonesBbox } from "../src/etl/fuentes/ocr.js";
 
 const ejecutar = promisify(execFile);
@@ -58,7 +59,8 @@ async function posiciones(d: Documento): Promise<{ pdf: string; sha256?: string;
 async function presupuestos(dir: string): Promise<Map<string, { montos: Set<number>; rucs: Set<string> }>> {
   const out = new Map<string, { montos: Set<number>; rucs: Set<string> }>();
   for (const f of await readdir(dir)) {
-    if (!/presupuesto/i.test(f) || /^solicitud/i.test(f) || !/\.(ocr\.)?txt$/.test(f)) continue;
+    // "Presupuesto de …", "Cotización …" o "CMGV PRECIOS REFERENCIAL" (Policía, 464541).
+    if (!/presupuesto|cotizaci[oó]n|precios?\s*referencial/i.test(f) || /^solicitud/i.test(f) || !/\.(ocr\.)?txt$/.test(f)) continue;
     // Un cuadro comparativo o la propia planilla traen los precios de todas las fuentes: no son el presupuesto de una.
     if (/cuadro|comparativ|planilla|dictamen|antecedentes|metodolog/i.test(f)) continue;
     const nombre = f.replace(/\.(ocr\.)?txt$/, "");
@@ -102,6 +104,24 @@ function fuenteDeColumna(filas: FilaDictamen[], columna: number, presup: Map<str
   return mejor && mejor.parte >= 0.6 ? mejor : null;
 }
 
+/**
+ * RUC de una fuente nombrada en el encabezado, cuando todo viene en un solo PDF (ANNP, 474763): los
+ * que aparecen en las páginas que la nombran y no nombran a ninguna otra fuente (su nota y su
+ * presupuesto). Sin las páginas de la planilla, que las nombran a todas.
+ */
+function rucsDeNombre(paginas: { renglones: { texto: string }[] }[], nombre: string, otros: string[]): string[] {
+  const palabras = (n: string) => normalizeName(n).split(" ").filter((w) => w.length >= 4);
+  const tiene = (texto: string, n: string) => { const ws = palabras(n); return ws.length > 0 && ws.every((w) => texto.includes(w)); };
+  const out = new Set<string>();
+  for (const p of paginas) {
+    const crudo = p.renglones.map((r) => r.texto).join("\n");
+    const texto = normalizeName(crudo);
+    if (!tiene(texto, nombre) || otros.some((o) => tiene(texto, o))) continue;
+    for (const r of rucsEnTexto(crudo)) out.add(r);
+  }
+  return [...out];
+}
+
 const pct = (a: number, b: number) => (b ? `${Math.round((100 * a) / b)} %` : "—");
 
 async function main() {
@@ -130,6 +150,16 @@ async function main() {
       // Un mismo archivo no puede ser el presupuesto de dos columnas: si pasa, no se sabe cuál es cuál.
       const repetidos = new Set(fuentes.flatMap((f, k) => (f && fuentes.some((g, j) => j !== k && g?.nombre === f.nombre) ? [f.nombre] : [])));
       for (const [k, f] of fuentes.entries()) if (f && repetidos.has(f.nombre)) fuentes[k] = null;
+      // Las columnas sin presupuesto propio toman el nombre del encabezado de la planilla, si lo trae,
+      // y los RUC de las páginas que nombran solo a esa fuente.
+      const encabezado = nombresDeColumnas(doc.paginas, r.columnas ?? 0);
+      if (encabezado) {
+        for (const [k, nombre] of encabezado.entries()) {
+          if (fuentes[k]) continue;
+          const otros = encabezado.filter((_, j) => j !== k);
+          fuentes[k] = { nombre, parte: 0, rucs: rucsDeNombre(doc.paginas, nombre, otros), nombre_fuente: nombre, rucs_solicitud: [], origen: "encabezado" } as (typeof fuentes)[number];
+        }
+      }
       const id_llamado = idLlamadoDeRuta(json);
       await writeFile(`${base}.dictamen.json`, JSON.stringify({ pdf: doc.pdf, sha256: doc.sha256, id_llamado, resumen: r, fuentes, filas }, null, 1));
 
