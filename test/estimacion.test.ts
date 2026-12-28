@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esEstimacion, llamadosCitados, nombreComparable, nombresCortos, numerosRuc, oferentesCitados } from "../src/etl/fuentes/estimacion.js";
+import { enAntecedentes, esDocumentoDeEstimacion, esEstimacion, llamadosCitados, nombreComparable, nombresCortos, numerosRuc, oferentesCitados } from "../src/etl/fuentes/estimacion.js";
 import { alertaB12, cumpleB12, paresDe, type FilaB12 } from "../src/detectores/b12-precio-de-los-oferentes.js";
 
 test("Estimación: reconoce el dictamen de precios y descarta la evaluación", () => {
@@ -18,6 +18,15 @@ test("Estimación: nombres comparables y formas cortas", () => {
   assert.deepEqual(nombresCortos("Blue Ocean Company S.A."), [{ pegado: "BLUEOCEAN" }]);
   assert.deepEqual(nombresCortos("TSV DEL PARAGUAY S.R.L."), [{ palabra: "TSV" }]);
   assert.deepEqual(nombresCortos("JAB CONSTRUCTORA"), []);
+});
+
+test("Estimación: el paquete de antecedentes cuenta entero, salvo una evaluación", () => {
+  const ruta = "data/raw/dncp/iruna/407034/docs/z_antecedentes_de_estimaci_n_de_precios_1647953218074/2. Contrato Nº 04_21.ocr.txt";
+  assert.ok(esDocumentoDeEstimacion("CONTRATO PARA LA CONSTRUCCIÓN DE OBRA … la firma A.R. CONSTRUCCIONES", ruta, []));
+  assert.ok(esDocumentoDeEstimacion("Presupuesto", "data/raw/dncp/x/x_469979/cotizacion.ocr.txt", ["antecedentes.zip", "cotizacion.pdf"]));
+  assert.ok(!esDocumentoDeEstimacion("Presupuesto", "data/raw/dncp/iruna/407034/docs/cuadro.ocr.txt", []));
+  assert.ok(!esDocumentoDeEstimacion("INFORME DE EVALUACIÓN de las ofertas", ruta, []));
+  assert.ok(enAntecedentes("a/ant/b.txt", []));
 });
 
 test("Estimación: RUC con y sin puntos, e ID de llamados citados", () => {
@@ -63,4 +72,8 @@ test("B12: media con dos oferentes que dieron el precio, alta si el par se repit
   // Una sola fuente, o menos de la mitad de los oferentes: no alerta.
   assert.equal(alertaB12(fila("1", 2, [["T", true]]), new Map()), null);
   assert.equal(alertaB12(fila("2", 5, [["B", false], ["T", true]]), new Map()), null);
+  // Una lista de contratistas no es "unos pocos fijan el precio".
+  const lista = fila("3", 8, [["B", false], ["T", true]]);
+  lista.cotizantes = Array.from({ length: 6 }, (_, k) => ({ ...lista.cotizantes[0], ruc: `R${k}` }));
+  assert.equal(alertaB12(lista, new Map()), null);
 });

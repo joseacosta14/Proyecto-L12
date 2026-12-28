@@ -179,7 +179,7 @@ Entra B11 con 15 puntos, provisional y sin repartir. Hay 6 alertas. El Metrobús
 
 ### B12, precio fijado por los oferentes (2026-12-28)
 
-Entra B12 con 10 puntos, provisional y sin repartir. Hay 40 alertas, 34 altas. Los llamados de TSV con Blue Ocean pasan de 6,4–7,6 puntos (solo A4) a **16,4–17,6** (B12 + A4): puestos 146 a 233 entre las licitaciones con puntaje de su año (unas 3.300–3.700). La señal sale en **2020-09** (377664), dos años y medio antes que la regla por par de A4. Las de Iruña quedan entre 10 y 26,8 puntos.
+Entra B12 con 10 puntos, provisional y sin repartir. Hay 41 alertas, 34 altas (40 en la primera corrida; la 41 sale al leer el paquete de antecedentes completo). Los llamados de TSV con Blue Ocean pasan de 6,4–7,6 puntos (solo A4) a **16,4–17,6** (B12 + A4): puestos 146 a 233 entre las licitaciones con puntaje de su año (unas 3.300–3.700). La señal sale en **2020-09** (377664), dos años y medio antes que la regla por par de A4. Las de Iruña quedan entre 10 y 26,8 puntos.
 
 ## Reporte por licitación
 

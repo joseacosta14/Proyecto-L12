@@ -18,7 +18,8 @@
  *
  * Niveles:
  * - media: al menos 2 oferentes (`minFuentes`) y al menos la mitad de los oferentes
- *   (`minProporcion`) aparecen como fuente del precio.
+ *   (`minProporcion`) aparecen como fuente del precio, pero no más de 5 (`maxFuentes`): más que eso
+ *   es una lista de contratistas.
  * - alta: además, un mismo par de esas empresas lo hace en 3 llamados o más (`minRepeticiones`).
  */
 import type { Session } from "neo4j-driver";
@@ -28,11 +29,16 @@ import { nombreEmpresa } from "./b10-referencia-dirigida.js";
 
 export interface ParametrosB12 {
   minFuentes: number;
+  /**
+   * Con más oferentes citados que esto, el documento es una lista de contratistas o de contratos
+   * anteriores (ANDE, 450916: 35 de 41), no unos pocos que fijan el precio.
+   */
+  maxFuentes: number;
   minProporcion: number;
   minRepeticiones: number;
 }
 
-export const PARAMETROS_B12: ParametrosB12 = { minFuentes: 2, minProporcion: 0.5, minRepeticiones: 3 };
+export const PARAMETROS_B12: ParametrosB12 = { minFuentes: 2, maxFuentes: 5, minProporcion: 0.5, minRepeticiones: 3 };
 
 export interface CotizanteB12 {
   ruc: string;
@@ -94,7 +100,7 @@ export function paresDe(f: Pick<FilaB12, "cotizantes">): string[] {
 /** ¿Alcanza la licitación el mínimo de B12? */
 export function cumpleB12(f: Pick<FilaB12, "cotizantes" | "oferentes">, p: ParametrosB12 = PARAMETROS_B12): boolean {
   const n = new Set(f.cotizantes.map((c) => c.ruc)).size;
-  return n >= p.minFuentes && f.oferentes > 0 && n / f.oferentes >= p.minProporcion;
+  return n >= p.minFuentes && n <= p.maxFuentes && f.oferentes > 0 && n / f.oferentes >= p.minProporcion;
 }
 
 /**

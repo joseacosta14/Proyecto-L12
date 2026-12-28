@@ -34,6 +34,22 @@ export function esEstimacion(texto: string): boolean {
   return ESTIMA.test(texto.slice(0, ENCABEZADO)) && !DESPUES.test(texto.slice(0, TITULO));
 }
 
+/**
+ * ¿Está el documento en el paquete de "Antecedentes de la estimación de costos"? Lo dice la carpeta
+ * (`ant`, `z_antecedentes_de_precios_…`) o el zip original que `descargar-antecedentes` deja al lado
+ * (antecedentes.zip). Ahí todo es fuente del precio: presupuestos que no dicen "referencial" y
+ * contratos anteriores cuyo contratista puso el precio (Iruña, 407034: el contrato 04/21 de A.R.).
+ */
+export function enAntecedentes(ruta: string, hermanos: string[]): boolean {
+  const carpetas = ruta.split(/[\\/]/).slice(0, -1);
+  return carpetas.some((c) => c === "ant" || /antecedente/i.test(c)) || hermanos.some((h) => /^antecedentes\.(zip|rar|7z)$/i.test(h));
+}
+
+/** Documento de estimación: por su encabezado, o por estar en el paquete de antecedentes sin ser una evaluación. */
+export function esDocumentoDeEstimacion(texto: string, ruta: string, hermanos: string[]): boolean {
+  return esEstimacion(texto) || (enAntecedentes(ruta, hermanos) && !DESPUES.test(texto.slice(0, TITULO)));
+}
+
 const FORMA_JURIDICA = new Set([
   "S", "A", "SA", "SRL", "SAECA", "SACI", "EIRL", "EAS", "SOCIEDAD", "ANONIMA", "RESPONSABILIDAD", "LIMITADA", "DE", "EMISORA", "CAPITAL", "ABIERTO",
 ]);

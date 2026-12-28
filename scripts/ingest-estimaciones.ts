@@ -6,18 +6,19 @@
  *
  * Por defecto recorre data/raw/dncp. Toma el texto de cada documento (<nombre>.ocr.txt del OCR, o
  * <nombre>.txt de la capa propia del PDF), con el número de llamado de la carpeta (x_461292 o
- * 461292), y se queda con los de estimación de costos (`esEstimacion`: hablan de precio referencial
- * y no son informes de evaluación ni dictámenes de adjudicación). Busca en ellos a los oferentes del
+ * 461292), y se queda con los de estimación de costos (`esDocumentoDeEstimacion`: hablan de precio
+ * referencial, o están en el paquete de antecedentes, y no son informes de evaluación ni dictámenes de
+ * adjudicación). Busca en ellos a los oferentes del
  * llamado (`oferentesCitados`) y crea
  *   (:Empresa)-[:COTIZO_REFERENCIA {archivos, via, como}]->(:Licitacion)
  * Es idempotente: borra las aristas de los llamados que recorre antes de escribirlas.
  */
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { closeDriver, getDriver } from "../src/db/driver.js";
 import { idLlamadoDeRuta } from "../src/etl/fuentes/dictamen.js";
-import { esEstimacion, llamadosCitados, oferentesCitados, type Cita, type Oferente } from "../src/etl/fuentes/estimacion.js";
+import { esDocumentoDeEstimacion, llamadosCitados, oferentesCitados, type Cita, type Oferente } from "../src/etl/fuentes/estimacion.js";
 
 const DEL_LLAMADO = "(l.id_llamado = id OR l.ocid STARTS WITH 'ocds-03ad3f-' + id + '-')";
 
@@ -42,7 +43,7 @@ async function main() {
       if (!id) continue;
       vistos++;
       const texto = await readFile(ruta, "utf8");
-      if (!esEstimacion(texto)) continue;
+      if (!esDocumentoDeEstimacion(texto, ruta, await readdir(dirname(ruta)))) continue;
       porLlamado.set(id, [...(porLlamado.get(id) ?? []), { ruta, texto }]);
     }
   }

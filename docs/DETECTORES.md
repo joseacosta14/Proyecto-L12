@@ -235,7 +235,7 @@ Si varias empresas de la misma licitación cumplen la regla, queda una sola aler
 
 **Sujeto:** la licitación; involucra a los oferentes que dieron precio y al ganador. **Patrón:** la convocante arma el precio referencial con presupuestos de potenciales oferentes (lo permite la Res. DNCP 1890/2020). Si los que dieron el precio son después la mayoría de los que compiten, el techo lo fijaron ellos: si coordinan, el referencial ya trae el sobreprecio y el presupuesto del que pierde sirve de cobertura.
 
-Necesita el texto de los documentos de estimación (OCR o capa propia del PDF) y `npm run ingest:estimaciones`, que crea `(:Empresa)-[:COTIZO_REFERENCIA {via, como, archivos}]->(:Licitacion)`. Un documento es de estimación si su encabezado (2.500 caracteres) habla de precio referencial o de estimación de costos y su título (700 caracteres) no es el de un informe de evaluación, un acta de apertura o un dictamen de adjudicación. En él se buscan **solo los oferentes del llamado**:
+Necesita el texto de los documentos de estimación (OCR o capa propia del PDF) y `npm run ingest:estimaciones`, que crea `(:Empresa)-[:COTIZO_REFERENCIA {via, como, archivos}]->(:Licitacion)`. Un documento es de estimación si su encabezado (2.500 caracteres) habla de precio referencial o de estimación de costos, **o si está en el paquete de antecedentes** (carpeta `ant` o `*antecedente*`, o con el `antecedentes.zip` al lado): ahí también cuentan los presupuestos que no dicen "referencial" y los contratos anteriores, cuyo contratista puso el precio. En los dos casos, el título (700 caracteres) no debe ser el de un informe de evaluación, un acta de apertura o un dictamen de adjudicación. En él se buscan **solo los oferentes del llamado**:
 - por el número de RUC (sin el DV, con o sin puntos);
 - por el nombre sin la forma jurídica, comparado sin espacios ni signos ("BLUEOCEAN" cruza con Blue Ocean Company S.A.), o sin la cola genérica (COMPANY, DEL PARAGUAY…): las siglas de 3 a 5 letras ("TSV") se buscan como palabra entera;
 - los nombres de una sola palabra, solo seguidos de la forma jurídica ("VIGILANCIA S.A."), porque pueden ser palabras comunes;
@@ -244,12 +244,16 @@ Necesita el texto de los documentos de estimación (OCR o capa propia del PDF) y
 | Nivel | Regla |
 |---|---|
 | alta | Además, un mismo par de esas empresas lo hace en 3 llamados o más |
-| media | 2 o más oferentes, y al menos la mitad de los oferentes, aparecen como fuente del precio |
+| media | 2 o más oferentes, y al menos la mitad de los oferentes, aparecen como fuente del precio. No más de 5: con más, el documento es una lista de contratistas o de contratos anteriores (ANDE, 450916: 35 de 41 oferentes) |
 
 **Primera corrida (2026-12-28):** 1.078 documentos con número de llamado, 396 de estimación en 140 llamados. **40 alertas, 34 altas.** Son dos pares:
 - **TSV del Paraguay y Blue Ocean Company** (grupo Jure): 6 alertas altas en Presidencia, Interior y Conatel, de 2020-09 (377664) a 2023-02 (423642). TSV gana todas. En 406952 y 423642 la tercera fuente es un contrato anterior de TSV.
 - **JAB Constructora (Adalberto Caballero) y AR Construcciones (Antonio Ruiz)** en Iruña: 28 alertas altas, 2022–2026. Se turnan para ganar (ver A3 y D6).
 - 6 medias sueltas: Contraloría 442566 (Renfe y Grupo Sertec), Itapúa Poty 457430, CSJ 463627, MSPBS 402133 (Tapiti y Protec Max) y dos de Iruña con otro socio.
+
+**Con el paquete de antecedentes completo (2026-12-28, prueba de Iruña):** 695 documentos de estimación en 142 llamados; **41 alertas, 34 altas**. Entra la 464109 de Pilar (media), y en la 471750 de Iruña aparece también San Benito (Báez) como fuente.
+
+**El nivel alto mira toda la historia.** Que el par se repita en 3 llamados se cuenta con todos los llamados cargados, también los posteriores. En su momento, las primeras alertas de cada par eran de nivel medio: TSV–Blue Ocean es media desde 2020-09 (377664) y alta desde 2022-05 (406952, la tercera); JAB–AR es media desde 2022-05 (415216) y alta desde 2022-10 (421080).
 
 **Límites:** los nombres salen del OCR y se cruzan por texto: el motivo lo dice cuando es por nombre. Que el documento nombre a la empresa no garantiza que respondió (Conatel pidió a cuatro y respondieron tres). Las empresas que cambiaron de nombre no cruzan por nombre (Paraguay Security figura en el OCDS como DOBRESTEC). Solo cubre los llamados con documentos bajados: hoy, los casos y la muestra de 30 convocantes.
 
