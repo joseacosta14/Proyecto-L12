@@ -19,13 +19,20 @@ export interface ParametrosB3 {
   ventanaDias: number;
   /** Parecido mínimo de títulos (Jaccard de palabras significativas). */
   similitudTitulos: number;
+  /**
+   * También se parecen dos títulos que empiezan por las mismas palabras significativas (el objeto de la
+   * compra), aunque después nombren lugares distintos: "Reparación y mantenimiento de aulas en la
+   * escuela N° 6867 San Wenceslao" y "… en la escuela 15378 Luis María Argaña" (Capiatá, 2017).
+   * Cuántas palabras iniciales deben coincidir; 0 lo apaga.
+   */
+  prefijoObjeto: number;
   /** Llamados mínimos en el grupo. */
   minimoLlamados: number;
   /** Un llamado está "justo bajo el tope" si su monto es al menos esta fracción del tope. */
   fraccionCercaTope: number;
 }
 
-export const PARAMETROS_B3: ParametrosB3 = { ventanaDias: 60, similitudTitulos: 0.6, minimoLlamados: 3, fraccionCercaTope: 0.8 };
+export const PARAMETROS_B3: ParametrosB3 = { ventanaDias: 60, similitudTitulos: 0.6, prefijoObjeto: 3, minimoLlamados: 3, fraccionCercaTope: 0.8 };
 
 export interface LlamadoB3 {
   ocid: string;
@@ -75,6 +82,21 @@ export function palabrasClave(titulo: string | null): Set<string> {
   );
 }
 
+/** Singular aproximado, para comparar el objeto: "refacciones" → "refaccion", "aulas" → "aula". */
+function singular(w: string): string {
+  if (w.endsWith("ciones")) return w.slice(0, -2);
+  if (w.length > 4 && w.endsWith("es") && /[^aeiou]es$/.test(w) && !w.endsWith("ses")) return w.slice(0, -2);
+  if (w.length > 3 && w.endsWith("s")) return w.slice(0, -1);
+  return w;
+}
+
+/** Las primeras `n` palabras significativas del título, en orden y en singular: el objeto de la compra. */
+export function objeto(titulo: string | null, n: number): string | null {
+  const ws = normalizeText(titulo).replace(/[^a-z0-9ñ ]/g, " ").split(" ")
+    .filter((w) => w.length > 2 && !VACIAS.has(w) && !/\d/.test(w)).map(singular);
+  return n > 0 && ws.length >= n ? ws.slice(0, n).join(" ") : null;
+}
+
 export function jaccard(a: Set<string>, b: Set<string>): number {
   if (!a.size || !b.size) return 0;
   let inter = 0;
@@ -111,13 +133,15 @@ export function gruposFraccionamiento(f: FilaB3, p: ParametrosB3 = PARAMETROS_B3
     .map((l) => ({ ...l, tope: topeModalidad(f.modalidad, l.fecha_publicacion) }))
     .filter((l): l is LlamadoB3 & { tope: number } => l.tope !== null);
   const claves = ls.map((l) => palabrasClave(l.titulo));
+  const objetos = ls.map((l) => objeto(l.titulo, p.prefijoObjeto));
 
   // Unión de componentes (union-find) sobre pares cercanos en el tiempo y con títulos parecidos.
   const padre = ls.map((_, i) => i);
   const raiz = (i: number): number => (padre[i] === i ? i : (padre[i] = raiz(padre[i])));
   for (let i = 0; i < ls.length; i++) {
     for (let j = i + 1; j < ls.length && dias(ls[i].fecha_publicacion, ls[j].fecha_publicacion) <= p.ventanaDias; j++) {
-      if (jaccard(claves[i], claves[j]) >= p.similitudTitulos) padre[raiz(j)] = raiz(i);
+      const mismoObjeto = objetos[i] !== null && objetos[i] === objetos[j] && (ls[i].ganadores ?? []).some((g) => (ls[j].ganadores ?? []).includes(g));
+      if (jaccard(claves[i], claves[j]) >= p.similitudTitulos || mismoObjeto) padre[raiz(j)] = raiz(i);
     }
   }
   const comps = new Map<number, (LlamadoB3 & { tope: number })[]>();

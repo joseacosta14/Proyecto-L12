@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { alertaB1, type FilaB1 } from "../src/detectores/b1-plazo-corto.js";
 import { alertasB2, type FilaB2 } from "../src/detectores/b2-excepciones.js";
-import { alertaB3, gruposFraccionamiento, jaccard, palabrasClave, type FilaB3 } from "../src/detectores/b3-fraccionamiento.js";
+import { alertaB3, gruposFraccionamiento, jaccard, objeto, palabrasClave, type FilaB3 } from "../src/detectores/b3-fraccionamiento.js";
 import { alertaB4, type FilaB4 } from "../src/detectores/b4-sobreprecio.js";
 import { alertaB5, type FilaB5 } from "../src/detectores/b5-enmiendas.js";
 import { alertasB6, type FilaB6 } from "../src/detectores/b6-fin-de-anio.js";
@@ -121,6 +121,20 @@ test("B3: tres llamados parecidos justo bajo el tope que juntos lo superan → a
   assert.equal((a.evidencia.licitaciones as unknown[]).length, 3);
   assert.deepEqual(a.involucra, ["80000001-1"]);
   assert.ok(a.motivos.some((m) => m.includes("misma empresa")));
+});
+
+test("B3: mismo objeto en lugares distintos, con el mismo ganador (Capiatá, 2017)", () => {
+  assert.equal(objeto("REPARACIÓN Y MANTENIMIENTO DE AULAS EN LA ESCUELA BÁSICA N° 6867 \"SAN WENCESLAO\"", 3), "reparacion mantenimiento aula");
+  assert.equal(objeto("Refacciones y restauraciones", 3), null);
+  const t = ["REPARACIÓN Y MANTENIMIENTO DE AULAS EN LA ESCUELA BÁSICA N° 6867 \"SAN WENCESLAO\" DE LA COMPAÑÍA 1° NARANJATY.",
+    "REPARACIÓN Y MANTENIMIENTO DE AULAS EN LA ESCUELA BÁSICA 15378 \"LUIS MARIA ARGAÑA DE LA COMPAÑÍA 7° YVYRARO.",
+    "REPARACIÓN Y MANTENIMIENTO DE AULAS EN EL COLEGIO NACIONAL BLANCA SPINZI DE TALAVERA DE LA COMPAÑÍA 17° YATAITY"];
+  assert.ok(jaccard(palabrasClave(t[0]), palabrasClave(t[1])) < 0.6);
+  const mismo = filaB3(t.map((x, k) => ({ ...llamado(`2017-11-2${k}`, 150_000_000, x), ganadores: ["1539157-4"] })));
+  assert.equal(gruposFraccionamiento(mismo)[0]?.llamados.length, 3);
+  // Con ganadores distintos, el objeto solo no alcanza: puede ser un reparto legítimo de obras.
+  const distintos = filaB3(t.map((x, k) => ({ ...llamado(`2017-11-2${k}`, 150_000_000, x), ganadores: [`R${k}`] })));
+  assert.equal(gruposFraccionamiento(distintos).length, 0);
 });
 
 test("B3: si la suma no supera el tope, no hay fraccionamiento", () => {
