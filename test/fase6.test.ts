@@ -12,7 +12,7 @@ import { AcumuladorSfp, filaSfp } from "../src/etl/fuentes/sfp.js";
 import { entradasZip, lineasZip } from "../src/etl/fuentes/zip.js";
 import { codigoPgn } from "../src/etl/ocds/mapper.js";
 import { alertaC3, coincidenciasC3, type FilaC3 } from "../src/detectores/c3-proveedor-sancionado.js";
-import { alertaD1, coincidencias, mesesEntre, nombresCoinciden, type FilaD1 } from "../src/detectores/d1-funcionario-proveedor.js";
+import { alertaD1, coincidencias, describirRoles, mesesEntre, nombresCoinciden, rolFuerte, type FilaD1 } from "../src/detectores/d1-funcionario-proveedor.js";
 
 // --- Zip y CSV ----------------------------------------------------------------
 
@@ -215,6 +215,43 @@ test("D1: si el nombre no coincide con la cédula, baja un nivel y lo dice", () 
   assert.ok(a.motivos.at(-1)!.includes("error de carga"));
   assert.ok(nombresCoinciden("JUAN CARLOS PEREZ LOPEZ", "PEREZ LOPEZ, JUAN CARLOS"));
   assert.ok(!nombresCoinciden("JUAN PEREZ", "JUAN GOMEZ"));
+});
+
+test("D1 sociedades: socio de la proveedora en la nómina de la convocante → alta, una alerta por persona", () => {
+  const soc = filaD1({
+    ruc: "80000001-1", razon_social: "CONSTRUCTORA SA", razon_social_set: "CONSTRUCTORA SA",
+    roles: [{ rol: "socio", detalle: null, porcentaje: 40, desde: null }, { rol: "directivo", detalle: "PRESIDENTE", porcentaje: null, desde: "2020-01-01" }],
+  });
+  const a = alertaD1(soc)!;
+  assert.equal(a.nivel, "alta");
+  assert.equal(a.id, "D1:80000001-1:1234567");
+  assert.match(a.titulo, /Funcionario en una proveedora: JUAN PEREZ \(CONSTRUCTORA SA\)/);
+  assert.match(a.motivos[0], /socio \(40 %\), presidente de CONSTRUCTORA SA, figura en la nómina .* adjudicó a la sociedad/);
+  assert.match(a.motivos.at(-1)!, /Abogacía del Tesoro y la SFP/);
+});
+
+test("D1 sociedades: vínculo débil o posterior a las adjudicaciones baja el nivel", () => {
+  const base = { ruc: "80000001-1", razon_social: "CONSTRUCTORA SA" };
+  const suplente = alertaD1(filaD1({ ...base, roles: [{ rol: "directivo", detalle: "DIRECTOR SUPLENTE", porcentaje: null, desde: null }] }))!;
+  assert.equal(suplente.nivel, "media");
+  assert.ok(suplente.motivos.some((m) => m.includes("vínculo con la sociedad es débil")));
+  const minoritario = alertaD1(filaD1({ ...base, roles: [{ rol: "socio", detalle: null, porcentaje: 2, desde: null }] }))!;
+  assert.equal(minoritario.nivel, "media");
+  const tarde = alertaD1(filaD1({ ...base, roles: [{ rol: "beneficiario_final", detalle: null, porcentaje: 50, desde: "2027-01-01" }] }))!;
+  assert.equal(tarde.nivel, "media");
+  assert.ok(tarde.motivos.some((m) => m.includes("después de las adjudicaciones")));
+  assert.ok(rolFuerte({ rol: "directivo", detalle: "Presidente-Representante legal", porcentaje: null, desde: null }));
+  assert.equal(describirRoles([{ rol: "beneficiario_final", detalle: "x", porcentaje: 12, desde: null }]), "beneficiario final (12 %)");
+});
+
+test("D1 sociedades: el nombre se confirma con la Abogacía, no con la razón social", () => {
+  const v = filaD1().vinculos[0];
+  const a = alertaD1(filaD1({
+    ruc: "80000001-1", razon_social: "JUAN PEREZ SA", razon_social_set: "JUAN PEREZ SA", nombre_persona: "MARIA GOMEZ",
+    roles: [{ rol: "socio", detalle: null, porcentaje: 50, desde: null }], vinculos: [v],
+  }))!;
+  assert.equal(a.nivel, "media", "la razón social parecida no confirma a la persona");
+  assert.match(a.motivos.at(-1)!, /en la Abogacía\): puede ser un error de carga/);
 });
 
 // --- Sanciones y C3 --------------------------------------------------------------------

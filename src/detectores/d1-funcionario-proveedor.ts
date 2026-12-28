@@ -10,9 +10,11 @@
  * dígito verificador. El nombre se usa solo para confirmar: si no coincide,
  * puede ser un error de carga y el nivel baja.
  *
- * Solo cubre personas físicas. Los socios y directivos de la Abogacía del
- * Tesoro ya están en el grafo (ES_TITULAR_DE con `rol`), pero no se usan acá
- * todavía: los motivos hablan de "le adjudicó" y hay que redactarlos para sociedades.
+ * También cubre sociedades: un socio, directivo o beneficiario final (Abogacía
+ * del Tesoro, ES_TITULAR_DE con `rol`) que figura en la nómina de la entidad que
+ * adjudica a la sociedad. Hay una alerta por persona y sociedad. El nivel baja
+ * uno si el vínculo es débil (directivo sin cargo de mando, socio con menos de
+ * `minParticipacion` %) o si la persona asumió después de las adjudicaciones.
  *
  * Niveles, por adjudicación:
  * - alta: figuraba en la nómina de la entidad convocante el mes de la adjudicación.
@@ -32,12 +34,25 @@ export interface ParametrosD1 {
   mesesCercania: number;
   /** Para el nivel bajo (otra entidad), monto mínimo adjudicado en el mes, en guaraníes. */
   montoMinimoOtraEntidad: number;
+  /** Participación mínima, en %, para que un socio cuente como vínculo fuerte. */
+  minParticipacion: number;
 }
 
 export const PARAMETROS_D1: ParametrosD1 = {
   mesesCercania: 12,
   montoMinimoOtraEntidad: 0,
+  minParticipacion: 10,
 };
+
+/** Vínculo de la persona con una sociedad, según la Abogacía del Tesoro. */
+export interface RolD1 {
+  rol: "socio" | "directivo" | "beneficiario_final";
+  /** Cargo del directivo o cadena de control del beneficiario. */
+  detalle: string | null;
+  porcentaje: number | null;
+  /** Fecha de asunción o desde la que es beneficiario (ISO). */
+  desde: string | null;
+}
 
 export interface VinculoD1 {
   codigo: string;
@@ -67,6 +82,8 @@ export interface FilaD1 {
   razon_social_set: string | null;
   documento: string;
   nombre_persona: string | null;
+  /** Vacío si es el titular del RUC (persona física); si no, sus roles en la sociedad. */
+  roles?: RolD1[];
   vinculos: VinculoD1[];
   adjudicaciones: AdjudicacionD1[];
   fuentes: string[];
@@ -146,6 +163,26 @@ export const SERVICIO_PERSONAL = /consultor|asesor/i;
 
 const periodo = (meses: string[]) => (meses.length ? `${meses[0]} a ${meses[meses.length - 1]}` : "sin meses");
 
+/** Cargos de mando: los que deciden por la sociedad. */
+export const CARGO_DE_MANDO = /presiden|gerent|represent|apoderad|administrador|director\s+titular|directora\s+titular|^director(a)?$/i;
+
+const ETIQUETA_ROL: Record<RolD1["rol"], string> = { socio: "socio", directivo: "directivo", beneficiario_final: "beneficiario final" };
+
+/** "socio (30 %), presidente": cómo está la persona en la sociedad. */
+export function describirRoles(roles: RolD1[]): string {
+  return roles.map((r) => {
+    if (r.rol === "directivo") return (r.detalle ?? "directivo").toLowerCase();
+    return `${ETIQUETA_ROL[r.rol]}${r.porcentaje ? ` (${r.porcentaje} %)` : ""}`;
+  }).filter((x, i, all) => all.indexOf(x) === i).join(", ");
+}
+
+/** Fuerte: beneficiario final, socio con participación relevante o sin dato, o directivo con cargo de mando. */
+export function rolFuerte(r: RolD1, p: ParametrosD1 = PARAMETROS_D1): boolean {
+  if (r.rol === "beneficiario_final") return true;
+  if (r.rol === "socio") return r.porcentaje === null || r.porcentaje >= p.minParticipacion;
+  return CARGO_DE_MANDO.test((r.detalle ?? "").trim());
+}
+
 /** Convierte una fila del grafo en una alerta (o null si ninguna adjudicación coincide). Función pura. */
 export function alertaD1(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): Alerta | null {
   const cs = coincidencias(f, p).sort((a, b) => a.fecha.localeCompare(b.fecha));
@@ -157,10 +194,36 @@ export function alertaD1(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): Alerta | n
   const deTipo = cs.filter((c) => c.tipo === principal);
   const monto = deTipo.reduce((s, c) => s + (c.monto ?? 0), 0);
   const entidades = [...new Set(deTipo.map((c) => c.entidad ?? "entidad sin nombre"))];
-  const nombre = f.razon_social ?? f.nombre_persona ?? f.ruc;
+  const roles = f.roles ?? [];
+  const sociedad = roles.length > 0;
+  const nombre = sociedad ? (f.nombre_persona ?? `cédula ${f.documento}`) : (f.razon_social ?? f.nombre_persona ?? f.ruc);
+  const empresa = f.razon_social ?? f.ruc;
 
   const motivos: string[] = [];
-  if (principal === "misma_entidad_en_funciones") {
+  if (sociedad) {
+    const quien = `${nombre} (cédula ${f.documento}), ${describirRoles(roles)} de ${empresa},`;
+    if (principal === "misma_entidad_en_funciones") {
+      motivos.push(`${quien} figura en la nómina de la SFP de ${entidades.join(", ")} el mismo mes en que esa entidad adjudicó a la sociedad: ${deTipo.length} adjudicación(es) por ${fmtGs(monto)}.`);
+    } else if (principal === "misma_entidad_cerca") {
+      const d = Math.min(...deTipo.map((c) => c.distancia_meses));
+      motivos.push(`${quien} figuró en la nómina de la SFP de ${entidades.join(", ")} a ${d} mes(es) de una adjudicación de esa entidad a la sociedad: ${deTipo.length} adjudicación(es) por ${fmtGs(monto)}.`);
+      if (deTipo.some((c) => c.sin_nomina_ese_mes)) {
+        motivos.push("Para algún mes de adjudicación la SFP no tiene la nómina de esa entidad: puede que sí figurara y falte el dato.");
+      }
+    } else {
+      motivos.push(`${quien} figuraba en la nómina de ${entidades.join(", ")} cuando otra entidad adjudicó a la sociedad ${deTipo.length} vez/veces por ${fmtGs(monto)}. No es la convocante, pero conviene revisar el caso.`);
+    }
+    if (!roles.some((r) => rolFuerte(r, p))) {
+      nivel = bajarNivel(nivel);
+      motivos.push("Su vínculo con la sociedad es débil (directivo sin cargo de mando o socio minoritario): baja un nivel.");
+    }
+    const desdes = roles.map((r) => r.desde).filter((d): d is string => !!d);
+    const ultima = deTipo[deTipo.length - 1].fecha.slice(0, 10);
+    if (desdes.length === roles.length && desdes.every((d) => d > ultima)) {
+      nivel = bajarNivel(nivel);
+      motivos.push(`Según la Abogacía, el vínculo empieza el ${desdes.sort()[0]}, después de las adjudicaciones (la última, ${ultima}): puede que no fuera parte de la sociedad entonces.`);
+    }
+  } else if (principal === "misma_entidad_en_funciones") {
     motivos.push(`${nombre} (cédula ${f.documento}) figura en la nómina de la SFP de ${entidades.join(", ")} el mismo mes en que esa entidad le adjudicó: ${deTipo.length} adjudicación(es) por ${fmtGs(monto)}.`);
   } else if (principal === "misma_entidad_cerca") {
     const d = Math.min(...deTipo.map((c) => c.distancia_meses));
@@ -181,7 +244,9 @@ export function alertaD1(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): Alerta | n
   // cobran como personal contratado.
   const individuales = deTipo.filter((c) => CONSULTOR_INDIVIDUAL.test(c.titulo ?? ""));
   const contratado = vinc.some((v) => v.estados.includes("CONTRATADO"));
-  if (principal !== "otra_entidad_en_funciones" && individuales.length === deTipo.length) {
+  if (sociedad) {
+    // Los consultores individuales son personas físicas: no aplica.
+  } else if (principal !== "otra_entidad_en_funciones" && individuales.length === deTipo.length) {
     nivel = bajarNivel(nivel);
     motivos.push("Es una contratación de consultores individuales: la adjudicación y la nómina pueden ser el mismo contrato. Revisar si la persona ya trabajaba en la entidad antes del llamado.");
   } else if (principal !== "otra_entidad_en_funciones" && contratado && deTipo.some((c) => SERVICIO_PERSONAL.test(c.titulo ?? ""))) {
@@ -189,20 +254,21 @@ export function alertaD1(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): Alerta | n
   }
 
   const nombresSfp = [...new Set(f.vinculos.map((v) => v.nombre_sfp).filter((n): n is string => !!n))];
-  const nombreSet = f.razon_social_set ? nombreSetNormalizado(f.razon_social_set) : null;
-  const coincide = nombresSfp.some((n) => nombresCoinciden(n, f.nombre_persona ?? f.razon_social) || (nombreSet && nombresCoinciden(n, nombreSet)));
+  // En una sociedad, la razón social de la SET es la de la empresa: no sirve para confirmar a la persona.
+  const nombreSet = !sociedad && f.razon_social_set ? nombreSetNormalizado(f.razon_social_set) : null;
+  const coincide = nombresSfp.some((n) => nombresCoinciden(n, sociedad ? f.nombre_persona : (f.nombre_persona ?? f.razon_social)) || (nombreSet && nombresCoinciden(n, nombreSet)));
   if (!coincide) {
     nivel = bajarNivel(nivel);
-    motivos.push(`La cédula coincide pero el nombre no (${nombresSfp.join(" / ") || "sin nombre en la SFP"} en la SFP, ${f.nombre_persona ?? f.razon_social ?? "sin nombre"} en la DNCP): puede ser un error de carga.`);
+    motivos.push(`La cédula coincide pero el nombre no (${nombresSfp.join(" / ") || "sin nombre en la SFP"} en la SFP, ${f.nombre_persona ?? f.razon_social ?? "sin nombre"} en ${sociedad ? "la Abogacía" : "la DNCP"}): puede ser un error de carga.`);
   } else {
-    motivos.push(`El nombre coincide en la DNCP${nombreSet ? ", la SET" : ""} y la SFP.`);
+    motivos.push(`El nombre coincide en ${sociedad ? "la Abogacía del Tesoro" : `la DNCP${nombreSet ? ", la SET" : ""}`} y la SFP.`);
   }
 
   const { elementId, fuentes, vinculos, adjudicaciones, ...resto } = f;
   return {
-    id: `D1:${f.ruc}`,
+    id: sociedad ? `D1:${f.ruc}:${f.documento}` : `D1:${f.ruc}`,
     detector: "D1",
-    titulo: `Funcionario proveedor: ${nombre}`,
+    titulo: sociedad ? `Funcionario en una proveedora: ${nombre} (${empresa})` : `Funcionario proveedor: ${nombre}`,
     nivel,
     motivos,
     sujeto: { tipo: "Empresa", clave: f.ruc, elementId },
@@ -220,9 +286,12 @@ export function alertaD1(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): Alerta | n
 }
 
 const QUERY = `
-MATCH (p:Persona)-[tt:ES_TITULAR_DE]->(e:Empresa)
-WHERE tt.rol IS NULL // titular del RUC (OCDS); los socios y directivos de la Abogacía, todavía no
-  AND (p)-[:TRABAJA_EN]->(:EntidadPublica)
+MATCH (p:Persona)-[:ES_TITULAR_DE]->(e:Empresa)
+WHERE (p)-[:TRABAJA_EN]->(:EntidadPublica)
+WITH DISTINCT p, e
+// Sin rol: titular del RUC (OCDS). Con rol: socio, directivo o beneficiario final (Abogacía).
+WITH p, e, CASE WHEN EXISTS { (p)-[t:ES_TITULAR_DE]->(e) WHERE t.rol IS NULL } THEN []
+            ELSE [(p)-[t:ES_TITULAR_DE]->(e) | {rol: t.rol, detalle: t.detalle, porcentaje: t.porcentaje, desde: toString(t.desde)}] END AS roles
 CALL (p) {
   MATCH (p)-[t:TRABAJA_EN]->(ep:EntidadPublica)
   RETURN collect({codigo: ep.codigo, entidad: coalesce(ep.nombre_sfp, ep.nombre), meses: t.meses, cargos: t.cargos,
@@ -237,16 +306,16 @@ CALL (e) {
   RETURN collect({ocid: l.ocid, titulo: l.titulo, institucion: i.nombre, codigos: codigos,
                   fecha: toString(fecha), monto: monto}) AS adjudicaciones
 }
-WITH p, e, vinculos, fuentes_sfp, adjudicaciones WHERE size(adjudicaciones) > 0
+WITH p, e, roles, vinculos, fuentes_sfp, adjudicaciones WHERE size(adjudicaciones) > 0
 RETURN elementId(e) AS elementId, e.ruc AS ruc, e.razon_social AS razon_social, e.razon_social_set AS razon_social_set,
-       p.documento AS documento, p.nombre_normalizado AS nombre_persona, vinculos, adjudicaciones,
+       p.documento AS documento, p.nombre_normalizado AS nombre_persona, roles, vinculos, adjudicaciones,
        [x IN [e.fuente, e.fuente_set] + fuentes_sfp WHERE x IS NOT NULL] AS fuentes
 `;
 
 export const detectorD1: Detector<ParametrosD1> = {
   id: "D1",
   nombre: "Funcionario proveedor",
-  descripcion: "Proveedor persona física que figura en la nómina de la SFP de la entidad que le adjudica (cruce por cédula).",
+  descripcion: "Proveedor persona física, o socio, directivo o beneficiario final de una sociedad proveedora, que figura en la nómina de la SFP de la entidad que adjudica (cruce por cédula).",
   parametros: PARAMETROS_D1,
   async ejecutar(session: Session, p: ParametrosD1) {
     const r = await session.run(QUERY, { canceladas: ADJUDICACION_CANCELADA });

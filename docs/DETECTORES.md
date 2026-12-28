@@ -259,7 +259,7 @@ Los proveedores con 8 rubros o más en su historial son comerciales generales: b
 
 ## D1 · Funcionario proveedor
 
-**Sujeto:** la empresa de una persona física (su RUC es su cédula más el DV). **Fuentes:** DNCP (adjudicaciones), SFP (nómina), DNIT (nombre oficial). Detalle del cruce en [FUENTES.md](FUENTES.md).
+**Sujeto:** la empresa de una persona física (su RUC es su cédula más el DV), o una sociedad de la que la persona es socia, directiva o beneficiaria final según la Abogacía del Tesoro. En las sociedades hay una alerta por persona (`D1:<ruc>:<cédula>`). **Fuentes:** DNCP (adjudicaciones), SFP (nómina), DNIT (nombre oficial), Abogacía del Tesoro (socios, directivos y beneficiarios). Detalle del cruce en [FUENTES.md](FUENTES.md).
 
 **Patrón:** la persona figura en la nómina de la SFP y recibe adjudicaciones. El cruce es **por cédula**; el nombre solo confirma.
 
@@ -273,10 +273,16 @@ La alerta toma el nivel más alto de sus adjudicaciones y baja **un nivel** si:
 - el nombre de la SFP no coincide con el de la DNCP ni con el de la SET (puede ser un error de carga de la cédula), o
 - todas sus adjudicaciones de ese nivel son llamados de **consultores individuales**: la licitación es la contratación de la persona, que después cobra como personal contratado, y la nómina y la adjudicación pueden ser el mismo contrato.
 
+En las **sociedades** (desde el 2026-12-28), el nombre se confirma con el de la Abogacía, no con la razón social, y la regla de los consultores individuales no aplica. El nivel baja **un nivel** si:
+- el vínculo es débil: directivo sin cargo de mando (suplente, vocal, secretario, tesorero, junta de vigilancia) o socio con menos de 10 % (`minParticipacion`). Un beneficiario final siempre cuenta como fuerte; o
+- según la Abogacía, todos sus vínculos empiezan después de la última adjudicación de ese nivel.
+
+La primera corrida dio 17 alertas: 1 alta y 16 bajas. La mayoría de las bajas son docentes de universidades nacionales cuya empresa vende a otra entidad, pero también aparecen una ministra, un intendente y un concejal. La cobertura depende de la Abogacía (unas 1.200 empresas del grafo) y de la nómina de la SFP (desde 2021-11).
+
 Si la persona figura como contratada y lo adjudicado es una consultoría o asesoría, el nivel no baja, pero el motivo advierte que puede ser el mismo servicio en las dos fuentes, o un doble pago.
 
 **Límites:**
-- Solo personas físicas: los socios y representantes de las sociedades no están en los datos abiertos. Un funcionario que contrata a través de una S.A. o una S.R.L. no aparece.
+- Las sociedades solo aparecen si cumplieron con el registro de la Abogacía: que una no esté no prueba nada. La Abogacía no dice hasta cuándo duró cada vínculo, así que un directivo que ya dejó el cargo puede seguir figurando.
 - Solo entidades con nómina en la SFP y unidas a su institución de la DNCP: quedan fuera las que no informan a la SFP.
 - La nómina de cada entidad tiene meses faltantes. La evidencia dice cuándo falta la del mes de la adjudicación.
 - La ley de contrataciones prevé inhabilidades para funcionarios de la convocante, pero si un caso concreto está alcanzado depende del cargo y de las fechas: eso lo decide quien investiga.
@@ -537,7 +543,7 @@ Qué cambió y por qué:
 - Tabla de códigos de localidad: la ciudad `"1000"` en lugar de "Asunción" separa direcciones iguales (falso negativo en A1 y A5).
 - Calibrar los umbrales y los pesos del puntaje contra casos públicos conocidos (sanciones de la DNCP, causas judiciales): la herramienta está lista (`npm run calibrar`, [PUNTAJE.md](PUNTAJE.md)), faltan los casos.
 - C3: la API no trae la resolución ni la causa de cada sanción (incumplimiento, falsedad, colusión): sin eso no se puede separar las sanciones que importan para el puntaje ([PUNTAJE.md](PUNTAJE.md)).
-- D1 para sociedades: necesita socios o representantes con cédula (registro de proveedores de la DNCP o Registro Público de Comercio). La Fase 7 cubre en parte a los funcionarios que declararon su vínculo con una sociedad (D5).
+- ~~D1 para sociedades~~: hecho el 2026-12-28 con la Abogacía del Tesoro. Solo cubre las sociedades que se registraron allí.
 - D1: la relación `TRABAJA_EN` junta los cargos de todos los meses, y el motivo los muestra como si fueran del mes de la adjudicación. En Naranjal, un proveedor figuraba en 2024 como personal de obra y recién desde 2026-11 como concejal, pero la alerta decía "concejal municipal; personal de obra". Hay que guardar el cargo por mes.
 - B3: los títulos de obras por tramo difieren en el nombre del lugar ("empedrado tramo CV-10-026 10 de Mayo" y "empedrado tramo CV-10-011 Pacucua": similitud 0,45–0,5) y no se agrupan. Probar, con casos, si conviene comparar solo las palabras del objeto.
 - D3: aportes de campaña del TSJE.
