@@ -19,7 +19,7 @@ import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { fuentesConRuc, idLlamadoDeRuta, leerDictamen, rucsParaFuente, nombreDePresupuesto, nombresDeColumnas, resumirDictamen, rucsEnTexto, type FilaDictamen } from "../src/etl/fuentes/dictamen.js";
+import { fuentesConRuc, idLlamadoDeRuta, idsCitadosEn, leerDictamen, rucsParaFuente, nombreDePresupuesto, nombresDeColumnas, resumirDictamen, rucsEnTexto, type FilaDictamen } from "../src/etl/fuentes/dictamen.js";
 import { normalizeName } from "../src/etl/normalize.js";
 import { montosEn, renglonesBbox } from "../src/etl/fuentes/ocr.js";
 
@@ -170,6 +170,18 @@ async function main() {
         f.rucs_solicitud = [...f.rucs_solicitud, ...extra];
       }
       const id_llamado = idLlamadoDeRuta(json);
+      // Tipo de cada columna: "presupuesto" si se cruzó con un archivo de presupuesto de la carpeta;
+      // "adjudicado" si no, y el dictamen cita otros procesos (precio según ID adjudicado en el SICP).
+      // Si una sola columna de adjudicados quedó sin nombre ni RUC (San Joaquín, 476140: el encabezado
+      // da «RATIVO PROME»), toma los ID citados, para cruzarla con quienes ganaron esos llamados.
+      const citados = [...new Set([...ids, ...idsCitadosEn(doc.paginas)])].filter((x) => String(x) !== id_llamado).sort((a, b) => a - b);
+      const tipos = fuentes.map((f) => (f && !(f as { origen?: string }).origen ? "presupuesto" : citados.length ? "adjudicado" : null));
+      const sinNombre = fuentes.flatMap((f, k) => (tipos[k] === "adjudicado" && (!f || (!f.rucs.length && !f.rucs_solicitud.length)) ? [k] : []));
+      if (sinNombre.length === 1 && tipos.filter((t) => t === "adjudicado").length === 1) {
+        const nombre = `Precios adjudicados (ID ${citados.join(", ")})`;
+        fuentes[sinNombre[0]] = { nombre, parte: 0, rucs: [], nombre_fuente: nombre, rucs_solicitud: [], origen: "ids" } as (typeof fuentes)[number];
+      }
+      fuentes.forEach((f, k) => { if (f) (f as { tipo?: string | null }).tipo = tipos[k]; });
       await writeFile(`${base}.dictamen.json`, JSON.stringify({ pdf: doc.pdf, sha256: doc.sha256, id_llamado, resumen: r, fuentes, filas }, null, 1));
 
       // La columna en que el referencial coincide más veces con la fuente.

@@ -34,6 +34,8 @@
  * referencial es el presupuesto de Lemuria y no promedia nada). También suben a alta:
  * - que otra fuente salga de una por una diferencia o un factor constante en muchas filas (los
  *   presupuestos no son independientes: Policía, 464541, CR = contrato de Lemuria + 50 Gs);
+ * - que, con tres fuentes, un presupuesto sea 2 × el referencial − un precio adjudicado (el espejo de
+ *   un contrato real: Yguazú, 459905, y San Joaquín, 476140);
  * - que otra de las fuentes haya ganado el llamado (ANNP, 474763: ganó Jeroviapy, uno de los tres
  *   presupuestos).
  */
@@ -49,9 +51,11 @@ export interface ParametrosB10 {
   minProporcion: number;
   minGanadasConvocante: number;
   minItemsFactor: number;
+  /** Filas simétricas para decir que un presupuesto es el espejo de un precio adjudicado. */
+  minFilasEspejo: number;
 }
 
-export const PARAMETROS_B10: ParametrosB10 = { maxDispersionIdenticas: 0.01, minFilas: 5, minFilasPlenas: 10, minProporcion: 0.6, minGanadasConvocante: 1, minItemsFactor: 3 };
+export const PARAMETROS_B10: ParametrosB10 = { maxDispersionIdenticas: 0.01, minFilas: 5, minFilasPlenas: 10, minProporcion: 0.6, minGanadasConvocante: 1, minItemsFactor: 3, minFilasEspejo: 8 };
 
 export interface PresupuestoB10 {
   columna: number;
@@ -99,6 +103,8 @@ export interface FilaB10 {
     /** Mediana de (fuente más cara − más barata) / referencial; null si no se calculó. */
     dispersion?: number | null;
     nombres_fuente: string[];
+    /** Por columna: "presupuesto", "adjudicado" o "" (ver scripts/ingest-dictamenes.ts). */
+    tipos_fuente?: string[] | null;
     /** Filas en que el "promedio" declarado es una fuente y no promedia; por columna, cuántas de cada una. */
     no_promedia?: number | null;
     igual_no_promedia?: number[] | null;
@@ -147,7 +153,7 @@ RETURN elementId(l) AS elementId, l.ocid AS ocid, coalesce(l.id_llamado, d.id_ll
        toString(l.fecha_publicacion) AS fecha_publicacion, l.monto_estimado AS monto_estimado, l.numero_oferentes AS numero_oferentes,
        inst.id_dncp AS institucion_id, inst.nombre AS institucion,
        {archivo: d.archivo, sha256: d.sha256, filas: d.filas, validas: d.validas, igual: d.igual, simetricas: d.simetricas, dispersion: d.dispersion,
-        nombres_fuente: d.nombres_fuente, no_promedia: d.no_promedia, igual_no_promedia: d.igual_no_promedia, derivadas: d.derivadas,
+        nombres_fuente: d.nombres_fuente, tipos_fuente: d.tipos_fuente, no_promedia: d.no_promedia, igual_no_promedia: d.igual_no_promedia, derivadas: d.derivadas,
         cantidades: d.cantidades, referenciales: d.referenciales} AS dictamen,
        presupuestos, ganadores, items, d.fuente AS fuente
 `;
@@ -171,7 +177,8 @@ export function factorAdjudicado(
 /**
  * El OCDS a veces trunca las cantidades (64 por 64,30 en Yguazú, 459905) y muchas filas comparten la
  * cantidad, así que el cruce exacto no encuentra los ítems. Cada ítem vota por los factores de todas las
- * filas con la misma parte entera de la cantidad; cuenta para un factor si alguno queda a ±0,002 (el
+ * filas con la misma parte entera de la cantidad y de las filas cuya cantidad no se leyó (San Joaquín,
+ * 476140: 13 de 31); cuenta para un factor si alguno queda a ±0,002 (el
  * oferente redondea el unitario: 45.000 × 1,097 se ofertó como 49.400). Un factor constante junta los
  * votos de casi todos los ítems; uno casual, no.
  */
@@ -180,7 +187,8 @@ function factorPorCantidadTruncada(cantidades: number[], referenciales: number[]
   for (const it of items) {
     if ((it.n_items ?? 1) !== 1) continue;
     const q = Math.floor(it.cantidad + 1e-9);
-    const fs = cantidades.flatMap((c, k) => (c > 0 && Math.floor(c + 1e-9) === q && referenciales[k] ? [it.precio_unitario / referenciales[k]] : []));
+    // También las filas sin cantidad (el OCR no la leyó y quedó en 0): solo el precio decide.
+    const fs = cantidades.flatMap((c, k) => ((c <= 0 || Math.floor(c + 1e-9) === q) && referenciales[k] ? [it.precio_unitario / referenciales[k]] : []));
     if (fs.length) porItem.push(fs);
   }
   if (!porItem.length) return null;
@@ -253,6 +261,10 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
 
   const pres = f.presupuestos.find((x) => x.columna === c) ?? null;
   const nombreColumna = (k: number) => {
+    const adj = f.presupuestos.filter((y) => y.columna === k && y.cruce === "adjudicado");
+    if (adj.length > 1 || (adj.length && d.nombres_fuente[k]?.startsWith("Precios adjudicados"))) {
+      return `los precios adjudicados a ${adj.map(nombreEmpresa).join(", ")}${d.nombres_fuente[k] ? ` («${d.nombres_fuente[k]}»)` : ""}`;
+    }
     const x = f.presupuestos.find((y) => y.columna === k);
     return x ? `${nombreEmpresa(x)}${x.nombre && x.razon_social && !x.razon_social.toUpperCase().includes(x.nombre.toUpperCase()) ? ` («${x.nombre}»)` : ""}`
       : d.nombres_fuente[k] ? `«${d.nombres_fuente[k]}» (sin RUC en el grafo)` : `la columna ${k + 1} (fuente sin identificar)`;
@@ -277,6 +289,22 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
       : `${nombreColumna(x.columna)} es ${nombreColumna(x.base)} × ${x.valor.toLocaleString("es-PY", { maximumFractionDigits: 4 })}`;
     agravantes.push(`Las fuentes no son independientes: ${derivadas.map((x) => `${fmt(x)} en ${x.filas} de ${x.de} filas`).join("; ")}, con precios distintos en cada ítem.`);
   }
+  // Espejo (Yguazú, 459905; San Joaquín, 476140): con tres fuentes, si el referencial es la columna c y
+  // las otras dos quedan simétricas, una es 2 × c − la otra. Si la otra es un precio adjudicado (un
+  // contrato real), el presupuesto se calculó a partir de los otros dos: no es independiente.
+  const tipo = (k: number) => d.tipos_fuente?.[k] || (f.presupuestos.some((x) => x.columna === k && x.cruce === "adjudicado") ? "adjudicado" : "");
+  const simC = d.simetricas[c] ?? 0;
+  let espejo: { presupuesto: number; base: number; adjudicado: number; filas: number } | null = null;
+  if (d.igual.length === 3 && simC >= p.minFilasEspejo) {
+    const [j, k] = [0, 1, 2].filter((x) => x !== c);
+    const [pr, ad] = tipo(j) === "presupuesto" && tipo(k) === "adjudicado" ? [j, k] : tipo(k) === "presupuesto" && tipo(j) === "adjudicado" ? [k, j] : [-1, -1];
+    // Si ya sale como derivada (Policía, 464541: CMGV = Lemuria + 100 y CR = Lemuria + 50), el espejo no agrega nada.
+    if (pr >= 0 && !derivadas.some((x) => x.columna === pr)) {
+      espejo = { presupuesto: pr, base: c, adjudicado: ad, filas: simC };
+      agravantes.push(`El presupuesto de ${nombreColumna(pr)} se calculó con los otros dos: es 2 × ${nombreColumna(c)} − ${nombreColumna(ad)} ` +
+        `en ${simC} de ${d.validas} filas comprobadas. No es un presupuesto independiente.`);
+    }
+  }
   const otraGano = f.presupuestos.find((x) => x.columna !== c && x.gano_aqui);
   if (otraGano) agravantes.push(`${nombreEmpresa(otraGano)}, que dio otro de los presupuestos de la referencia, ganó este llamado.`);
   if (conFactor) {
@@ -299,7 +327,7 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
       : `En el dictamen de estimación de costos, el precio referencial es exactamente el de ${nombreFuente} en ${igual} de ${d.validas} filas ` +
         `con el promedio comprobado (${pct(igual, d.validas)}): el "promedio" no promedia nada.`,
   ];
-  if (sim) motivos.push(`En ${sim} de esas filas las otras fuentes quedan a la misma distancia por arriba y por abajo de ese precio.`);
+  if (sim && !espejo) motivos.push(`En ${sim} de esas filas las otras fuentes quedan a la misma distancia por arriba y por abajo de ese precio.`);
   if (d.dispersion != null && d.dispersion < p.maxDispersionIdenticas) {
     motivos.push(`Las fuentes son casi idénticas: en la fila típica la más cara y la más barata difieren en ${(100 * d.dispersion).toLocaleString("es-PY", { maximumFractionDigits: 3 })} % del referencial. Presupuestos de empresas que compiten no suelen coincidir así.`);
   }
@@ -338,7 +366,7 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
         igual: dictamen.igual, simetricas: dictamen.simetricas, dispersion: dictamen.dispersion ?? null, nombres_fuente: dictamen.nombres_fuente,
         no_promedia: noProm, igual_no_promedia: igualNo },
       columna: c + 1, filas_igual: igual, proporcion: Math.round((1000 * igual) / filas) / 1000,
-      derivadas,
+      derivadas, espejo,
       factor_adjudicado: factor,
     },
     fuentes: fuente ? [fuente] : [],

@@ -227,17 +227,23 @@ function interpretar(cant: number, montos: number[]): Pick<FilaDictamen, "fuente
  * fuentes, el referencial y el total. Los renglones sin cantidad que quedan entre dos ítems son la
  * descripción partida en varias líneas y se asignan al ítem más cercano en altura.
  */
-export function leerDictamen(paginas: { pagina: number; renglones: Renglon[] }[], idsConocidos: Iterable<number> = []): FilaDictamen[] {
-  const out: FilaDictamen[] = [];
-  // Números de proceso: los que cita el documento ("ID N° 466596", "ID 466.596") y los que pasa quien
-  // llama (por ejemplo, los archivos "ID 466596.pdf" de la carpeta). En la columna de adjudicados a veces
-  // viene solo el número, y no es un precio.
-  const ids = new Set(idsConocidos);
+/** Números de proceso que cita el documento: "ID N° 466596", "ID 466.596", "1D 455141". */
+export function idsCitadosEn(paginas: { renglones: { texto: string }[] }[]): number[] {
+  const ids = new Set<number>();
   for (const { renglones } of paginas) {
     for (const r of renglones) {
       for (const m of r.texto.matchAll(/\b[1lI]?[1lI]D\s*(?:N[°º*?']?\s*)?(\d{3})\.?(\d{3})\b/g)) ids.add(Number(m[1] + m[2]));
     }
   }
+  return [...ids];
+}
+
+export function leerDictamen(paginas: { pagina: number; renglones: Renglon[] }[], idsConocidos: Iterable<number> = []): FilaDictamen[] {
+  const out: FilaDictamen[] = [];
+  // Números de proceso: los que cita el documento ("ID N° 466596", "ID 466.596") y los que pasa quien
+  // llama (por ejemplo, los archivos "ID 466596.pdf" de la carpeta). En la columna de adjudicados a veces
+  // viene solo el número, y no es un precio.
+  const ids = new Set([...idsConocidos, ...idsCitadosEn(paginas)]);
   let grupo: string | null = null;
   for (const { pagina, renglones } of paginas) {
     const filas = filasPorAltura(renglones);

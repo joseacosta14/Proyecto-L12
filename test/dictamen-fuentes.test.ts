@@ -200,3 +200,43 @@ test("B10: un descuento parejo no agrava, y hacen falta filas comprobadas", () =
   // Solo filas que no promedian (456371 de Iruña): sin alerta.
   assert.equal(alertaB10(filaB10({}, { validas: 0, igual: [0, 0, 0], no_promedia: 8, igual_no_promedia: [0, 2, 6] })), null);
 });
+
+// --- San Joaquín, 476140 ----------------------------------------------------------
+
+test("B10: un presupuesto espejo de un precio adjudicado sube a alta", () => {
+  // CSE = referencial; MF = 2 × CSE − adjudicados (559.000 / 590.000 / 528.000) en 26 de 31 filas.
+  const dict = {
+    validas: 31, igual: [26, 0, 0], simetricas: [26, 0, 0], derivadas: "[]", no_promedia: 0, igual_no_promedia: [0, 0, 0],
+    nombres_fuente: ["CSE CONSTRUCCIONES", "MF CONSTRUCCIONES", "Precios adjudicados (ID 455141, 455765, 466596)"],
+    tipos_fuente: ["presupuesto", "presupuesto", "adjudicado"],
+  };
+  const pres = (columna: number, ruc: string, razon_social: string, cruce: string) =>
+    ({ columna, nombre: dict.nombres_fuente[columna], ruc, razon_social, cruce, oferto_aqui: false, gano_aqui: false, ganadas_convocante: 0, monto_convocante: 0 });
+  const presupuestos = [pres(1, "3938422-5", "Mario Fleitas", "ruc"), pres(2, "4066000-1", "Jonathan Francisco Sanchez Vera", "adjudicado"),
+    pres(2, "2984725-7", "EDGAR ALBERTO SAMUDIO LEON", "adjudicado")];
+  const a = alertaB10(filaB10({ presupuestos, ganadores: [] }, dict))!;
+  assert.equal(a.nivel, "alta");
+  assert.ok(a.motivos.some((m) => /El presupuesto de Mario Fleitas .* se calculó con los otros dos: es 2 × «CSE CONSTRUCCIONES» .* − los precios adjudicados a Jonathan Francisco Sanchez Vera, EDGAR ALBERTO SAMUDIO LEON .* en 26 de 31/.test(m)), a.motivos.join("\n"));
+  assert.deepEqual(a.evidencia.espejo, { presupuesto: 1, base: 0, adjudicado: 2, filas: 26 });
+  // Sin saber cuál columna es el precio adjudicado, la simetría sola no alcanza.
+  const sinTipos = alertaB10(filaB10({ presupuestos: [], ganadores: [] }, { ...dict, tipos_fuente: ["", "", ""] }))!;
+  assert.equal(sinTipos.nivel, "media");
+  assert.equal(sinTipos.evidencia.espejo, null);
+  // Si el presupuesto ya sale como derivado (Policía, 464541), el espejo no se repite.
+  const derivada = alertaB10(filaB10({ presupuestos: [], ganadores: [] },
+    { ...dict, derivadas: JSON.stringify([{ columna: 1, base: 2, tipo: "diferencia", valor: 100, filas: 26, de: 31 }]) }))!;
+  assert.equal(derivada.evidencia.espejo, null);
+});
+
+test("B10: el factor cuenta las filas cuya cantidad no se leyó", () => {
+  // Filas con la cantidad sin leer (0) y un ítem por fila a × 1,04.
+  const cantidades = [0, 0, 0, 0, 15.7, 4];
+  const referenciales = [173_967, 718_000, 24_333, 61_000, 6_000, 559_000];
+  const items = [
+    { cantidad: 28, precio_unitario: 180_926, n_items: 1 }, { cantidad: 1, precio_unitario: 746_720, n_items: 1 },
+    { cantidad: 85, precio_unitario: 25_306, n_items: 1 }, { cantidad: 25, precio_unitario: 63_440, n_items: 1 },
+    { cantidad: 15, precio_unitario: 6_240, n_items: 1 }, { cantidad: 4, precio_unitario: 581_360, n_items: 1 },
+  ];
+  const f = factorAdjudicado(cantidades, referenciales, items)!;
+  assert.deepEqual([f.factor, f.items, f.cruzados], [1.04, 6, 6]);
+});
