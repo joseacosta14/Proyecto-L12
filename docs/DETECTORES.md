@@ -29,6 +29,8 @@ Que una de las dos haya ganado aparece en los motivos, pero **no sube el nivel**
 
 **Personas:** del OCDS sale el titular de las unipersonales (RUC = cédula). Desde el 2026-12-28 también cuentan los socios, directivos (sin los síndicos) y beneficiarios finales de las sociedades, de la Abogacía del Tesoro (`npm run ingest:abogacia`). Un socio que es otra sociedad cuenta como persona jurídica. La cobertura es parcial: unas 1.200 empresas del grafo tienen datos, y que una empresa no aparezca no prueba nada. Con eso, A1 pasó de 757 a 1.255 alertas.
 
+**Nombre de contacto:** desde el 2026-12-28 cada empresa del par trae su `contacto_nombre` (`contactPoint.name` del OCDS) en la evidencia. Si las dos dan el mismo nombre, el motivo lo dice como pista. No cuenta cuando ese nombre es la razón social de una de las dos, y **no sube el nivel**: es un nombre sin documento, no un vínculo confirmado.
+
 **Limitaciones:** Dos parientes con el mismo domicilio que ofertan por separado activan la alerta: en ese caso la evidencia lo muestra y la decisión es del analista.
 
 ## A2 · Oferente único recurrente

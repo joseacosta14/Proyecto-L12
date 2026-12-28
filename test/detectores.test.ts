@@ -53,6 +53,25 @@ test("A1: una dirección compartida por 4 empresas ya no es específica", () => 
   assert.equal(alertaA1(filaA1([dir])).nivel, "baja");
 });
 
+test("A1: el mismo nombre de contacto aparece como pista y no sube el nivel", () => {
+  const conNombre = par({
+    a: { ruc: "80000001-1", razon_social: "ALFA SA", tipo_persona: "juridica", adjudicada: true, contacto_nombre: "Juan Pérez" },
+    b: { ruc: "80000002-2", razon_social: "BETA SRL", tipo_persona: "juridica", adjudicada: false, contacto_nombre: "JUAN PEREZ" },
+  });
+  const a = alertaA1(filaA1([conNombre]));
+  assert.equal(a.nivel, "media");
+  assert.ok(a.motivos.some((m) => m.includes("dan como contacto a Juan Pérez")));
+});
+
+test("A1: el nombre de contacto no cuenta si es la razón social de una de las dos", () => {
+  const razon = par({
+    a: { ruc: "80000001-1", razon_social: "ALFA SA", tipo_persona: "juridica", adjudicada: true, contacto_nombre: "Alfa S.A." },
+    b: { ruc: "80000002-2", razon_social: "BETA SRL", tipo_persona: "juridica", adjudicada: false, contacto_nombre: "ALFA SA" },
+  });
+  assert.ok(!alertaA1(filaA1([razon])).motivos.some((m) => m.includes("como contacto")));
+  assert.ok(!alertaA1(filaA1([par()])).motivos.some((m) => m.includes("como contacto")));
+});
+
 // --- A2 ---------------------------------------------------------------------
 
 const lic = (anio: number, monto: number | null) => ({

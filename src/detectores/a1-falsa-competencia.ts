@@ -9,6 +9,7 @@
  * con sus miembros de forma legítima.
  */
 import type { Session } from "neo4j-driver";
+import { normalizeName } from "../etl/normalize.js";
 import type { Alerta, Detector, Nivel } from "./tipos.js";
 
 export interface ParametrosA1 {
@@ -29,9 +30,18 @@ export interface ElementoCompartido {
   grado: number;
 }
 
+export interface EmpresaA1 {
+  ruc: string;
+  razon_social: string | null;
+  tipo_persona: string | null;
+  adjudicada: boolean;
+  /** `contactPoint.name` del OCDS: un nombre sin documento, solo una pista. */
+  contacto_nombre?: string | null;
+}
+
 export interface ParA1 {
-  a: { ruc: string; razon_social: string | null; tipo_persona: string | null; adjudicada: boolean };
-  b: { ruc: string; razon_social: string | null; tipo_persona: string | null; adjudicada: boolean };
+  a: EmpresaA1;
+  b: EmpresaA1;
   compartidos: ElementoCompartido[];
   /** Licitaciones, en todo el grafo, en las que este par ofertó junto. */
   co_ofertas: number;
@@ -75,8 +85,8 @@ WITH l, a, b, compartidos,
      EXISTS { (a)-[:ADJUDICADA_EN]->(:Adjudicacion)<-[:TIENE_ADJUDICACION]-(l) } AS gano_a,
      EXISTS { (b)-[:ADJUDICADA_EN]->(:Adjudicacion)<-[:TIENE_ADJUDICACION]-(l) } AS gano_b
 WITH l, collect({
-  a: {ruc: a.ruc, razon_social: a.razon_social, tipo_persona: a.tipo_persona, adjudicada: gano_a},
-  b: {ruc: b.ruc, razon_social: b.razon_social, tipo_persona: b.tipo_persona, adjudicada: gano_b},
+  a: {ruc: a.ruc, razon_social: a.razon_social, tipo_persona: a.tipo_persona, adjudicada: gano_a, contacto_nombre: a.contacto_nombre},
+  b: {ruc: b.ruc, razon_social: b.razon_social, tipo_persona: b.tipo_persona, adjudicada: gano_b, contacto_nombre: b.contacto_nombre},
   compartidos: compartidos, co_ofertas: co_ofertas
 }) AS pares
 OPTIONAL MATCH (i:Institucion)-[:CONVOCA]->(l)
@@ -90,6 +100,17 @@ RETURN elementId(l) AS elementId, l.ocid AS ocid, l.titulo AS titulo, i.nombre A
 export function esEspecifico(c: ElementoCompartido, p: ParametrosA1): boolean {
   const max = c.tipo === "direccion" ? p.maxGradoDireccion : p.maxGradoEspecifico;
   return c.grado <= max;
+}
+
+/**
+ * Nombre de contacto que repiten las dos empresas del par, o null. No cuenta si es la
+ * razón social de alguna de las dos (pasa en el 20 % de los registros): eso no vincula a nadie.
+ */
+export function contactoComun(par: ParA1): string | null {
+  const na = normalizeName(par.a.contacto_nombre), nb = normalizeName(par.b.contacto_nombre);
+  if (!na || na !== nb) return null;
+  if (na === normalizeName(par.a.razon_social) || na === normalizeName(par.b.razon_social)) return null;
+  return par.a.contacto_nombre!.trim();
 }
 
 const ETIQUETA: Record<string, string> = { telefono: "teléfono", email: "email", direccion: "dirección", persona: "titular" };
@@ -118,6 +139,9 @@ export function alertaA1(f: FilaA1, p: ParametrosA1 = PARAMETROS_A1): Alerta {
       .map((c) => `${ETIQUETA[c.tipo] ?? c.tipo} ${c.valor} (lo usan ${c.grado} empresas)`)
       .join("; ");
     const extras: string[] = [];
+    const contacto = contactoComun(par);
+    // Solo un nombre, sin documento: se muestra como pista y no sube el nivel.
+    if (contacto) extras.push(`las dos dan como contacto a ${contacto} (nombre sin documento: pista, no vínculo confirmado)`);
     if (par.co_ofertas >= 2) extras.push(`ofertaron juntas en ${par.co_ofertas} licitaciones`);
     if (par.a.adjudicada && par.b.adjudicada) extras.push("las dos fueron adjudicadas");
     else {
