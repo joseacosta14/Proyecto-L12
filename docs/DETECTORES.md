@@ -335,7 +335,7 @@ Se alerta si ofertó 6 veces o más (en las licitaciones del grafo de co-ofertas
 
 ## D2, D4 y D5 · Declaraciones juradas de intereses
 
-Los tres parten de las declaraciones juradas de intereses (DJCI, Ley 7089/2023) de la Contraloría, cargadas con `npm run ingest:djci` ([FUENTES.md](FUENTES.md)). En ellas, cada funcionario declara sus cargos públicos con fechas y sus vínculos con empresas: propios (socio, director, empleado…) o de familiares. Las empresas se unen **por razón social exacta y única**, porque el portal oculta los RUC; una persona que además es proveedor persona física se une por cédula (vínculo "titular"). La lógica común está en `src/detectores/declaraciones.ts`.
+Los tres parten de las declaraciones juradas de intereses (DJCI, Ley 7089/2023) de la Contraloría, cargadas con `npm run ingest:djci` ([FUENTES.md](FUENTES.md)). En ellas, cada funcionario declara sus cargos públicos con fechas y sus vínculos con empresas: propios (socio, director, empleado…) o de familiares. Las empresas se unen **por razón social exacta y única**, porque el portal oculta los RUC; una persona que además es proveedor persona física se une por cédula (vínculo "titular"). Desde el 2026-12-28, los socios, directivos y beneficiarios finales de la **Abogacía del Tesoro** también se unen por cédula (vínculo "abogacia"). Así se suman empresas que la persona no declaró y se confirman las que se unieron por nombre. Un directivo sin mando (suplente, vocal, junta de vigilancia) cuenta como empleo, no como control. La lógica común está en `src/detectores/declaraciones.ts`.
 
 **Sujeto:** la persona declarante (D2 y D5) o la empresa (D4). **Fuentes:** Contraloría (DJCI) y DNCP.
 
@@ -350,7 +350,9 @@ Para cada empresa vinculada se clasifican sus adjudicaciones:
 
 El vínculo puede ser **propio** o de un **familiar**, y de **control** (dueño, socio, directivo) o de **empleo** (empleado, docente, servicios).
 
-En todos los casos el nivel baja **uno** si la razón social tiene una sola palabra distintiva ("LUMINOTECNIA" puede ser otra empresa) o si la adjudicación es de fuera de las fechas declaradas del vínculo. Los motivos siempre avisan que el cruce es por nombre y enlazan el PDF oficial de la declaración.
+En todos los casos el nivel baja **uno** si la razón social tiene una sola palabra distintiva ("LUMINOTECNIA" puede ser otra empresa), salvo que la cédula confirme el vínculo, o si la adjudicación es de fuera de las fechas declaradas del vínculo. Cuando el cruce es por nombre, los motivos lo advierten y enlazan el PDF oficial de la declaración. Cuando la Abogacía lo confirma, lo dicen. Si la persona no declaró ese vínculo a la Contraloría, también lo dicen. Si declaró otro vínculo con la misma empresa (por ejemplo, el de un familiar, mientras la Abogacía la muestra a ella como directora), aparecen los dos.
+
+Con la Abogacía (primera corrida, 2026-12-28): D2 sigue con 35 alertas, pero 2 suben de baja a media porque la persona figura ella misma como directora o beneficiaria. D5 pasa de 117 a 119 alertas, con 2 sociedades que la persona no había declarado. Solo 29 declarantes tienen un vínculo en la Abogacía: el cruce está limitado por la cobertura de las dos fuentes.
 
 ### D5 · Declaración de intereses
 

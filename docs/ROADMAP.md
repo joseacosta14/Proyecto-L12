@@ -26,7 +26,7 @@ Estado: ✅ integrada · 🔜 siguiente · ❓ por verificar disponibilidad y fo
 | 9 | **TSJE – Financiamiento político** | Aportantes a campañas y partidos | Donante que luego gana contratos | ❌ ídem |
 | 10 | **Ministerio de Hacienda – Ejecución presupuestaria y pagos** | Obligaciones de pago por RUC y por llamado (2011–2018 en la API), nómina 2013–2025 | Pagado vs adjudicado, D1 histórico | 🔜 API anónima probada ([FUENTES_PY.md](FUENTES_PY.md)) |
 | 11 | **Gaceta Oficial / designaciones** | Nombramientos de autoridades | Fechas de poder vs fechas de adjudicación | ❓ |
-| 12 | **Abogacía del Tesoro – Beneficiarios finales** | Socios, directivos y beneficiarios finales con cédula y RUC | D1 para sociedades, A1 por personas, D5 por cédula | ✅ Cargados el 2026-12-28 (`ingest:abogacia`): A1, A5 y D1 para sociedades; falta D5 por cédula |
+| 12 | **Abogacía del Tesoro – Beneficiarios finales** | Socios, directivos y beneficiarios finales con cédula y RUC | D1 para sociedades, A1 por personas, D5 por cédula | ✅ Cargados el 2026-12-28 (`ingest:abogacia`): A1, A5, D1 para sociedades y D2/D5 por cédula |
 
 Relevamiento completo de las bases públicas de Paraguay, con su acceso y su aporte al puntaje: [FUENTES_PY.md](FUENTES_PY.md).
 

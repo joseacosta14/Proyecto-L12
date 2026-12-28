@@ -6,7 +6,10 @@
  * Una persona declara cargos públicos (con fechas) y vínculos con empresas:
  * propios (socio, director, empleado…) o de familiares. Las empresas se unieron
  * por razón social, porque el portal oculta los RUC; una persona que además es
- * proveedor persona física se une por cédula (vínculo "titular").
+ * proveedor persona física se une por cédula (vínculo "titular"). Los socios,
+ * directivos y beneficiarios finales de la Abogacía del Tesoro también se unen
+ * por cédula (vínculo "abogacia"): agregan empresas que la persona no declaró y
+ * confirman las que se unieron por nombre.
  *
  * Para cada empresa vinculada se buscan sus adjudicaciones y se clasifican:
  * - comite: la persona declaró integrar el comité de evaluación o administrar el
@@ -27,7 +30,7 @@ import { bajarNivel, fmtGs } from "./umbrales.js";
 export interface CargoD extends CargoDeclarado { instituciones: string[]; declaracion: string }
 
 export interface VinculoD {
-  seccion: string; // A..E o "titular"
+  seccion: string; // A..E de la DJCI, "titular" (RUC = cédula) o "abogacia" (Abogacía del Tesoro)
   rol: string | null;
   rol_tipo: RolTipo;
   parentesco: string | null;
@@ -68,9 +71,15 @@ export function relacionDe(v: VinculoD): Relacion {
   return `${v.seccion === "A" ? "familiar" : "propio"}_${esControl(v.rol_tipo) ? "control" : "empleo"}` as Relacion;
 }
 
+/** Vínculo unido por cédula, no por nombre. */
+export const porCedula = (v: VinculoD) => v.seccion === "titular" || v.seccion === "abogacia";
+
+/** A igual relación: el titular del RUC, después lo declarado (trae fechas y la declaración), después la Abogacía. */
+const ORDEN_FUENTE = (v: VinculoD) => (v.seccion === "titular" ? 0 : v.seccion === "abogacia" ? 2 : 1);
+
 /** El vínculo más fuerte de la persona con la empresa (dueño propio antes que empleo de un familiar). */
 export function vinculoPrincipal(vs: VinculoD[]): VinculoD {
-  return [...vs].sort((a, b) => ORDEN_RELACION.indexOf(relacionDe(a)) - ORDEN_RELACION.indexOf(relacionDe(b)) || (a.seccion === "titular" ? -1 : 0))[0];
+  return [...vs].sort((a, b) => ORDEN_RELACION.indexOf(relacionDe(a)) - ORDEN_RELACION.indexOf(relacionDe(b)) || ORDEN_FUENTE(a) - ORDEN_FUENTE(b))[0];
 }
 
 /** Cargos de todas las declaraciones de la persona, sin repetir. */
@@ -163,8 +172,9 @@ export function coincidenciasDeclarante(f: FilaDeclarante, r: ReglasDeclaracione
     if (!vinculos.length && !comitesTitular) continue;
     const v = vinculoPrincipal(vinculos.length ? vinculos : e.vinculos);
     const relacion = relacionDe(v);
-    // Un nombre con una sola palabra distintiva ("LUMINOTECNIA") puede ser otra empresa.
-    const nombreDebil = v.seccion !== "titular" && (v.palabras ?? 2) < 2;
+    // Un nombre con una sola palabra distintiva ("LUMINOTECNIA") puede ser otra empresa,
+    // salvo que la cédula confirme el vínculo.
+    const nombreDebil = !e.vinculos.some(porCedula) && (v.palabras ?? 2) < 2;
     const base = { ruc: e.ruc, razon_social: e.razon_social, relacion, rol: v.rol, parentesco: v.parentesco };
     const ajustar = (n: Nivel | undefined, fecha: string | null) => {
       if (!n) return null;
@@ -228,8 +238,13 @@ const ROL_TEXTO: Record<Relacion, string> = {
   propio_empleo: "trabaja o presta servicios", familiar_empleo: "un familiar trabaja ahí",
 };
 
-export function textoVinculo(v: VinculoD): string {
+/** `declaroOtro`: en un vínculo de la Abogacía, si la persona declaró a la Contraloría algún vínculo con esa empresa. */
+export function textoVinculo(v: VinculoD, declaroOtro = false): string {
   if (v.seccion === "titular") return "es el titular del RUC (persona física, cruce por cédula)";
+  if (v.seccion === "abogacia") {
+    return `según la Abogacía del Tesoro es ${(v.rol ?? "vinculado").toLowerCase()}${v.desde ? ` desde el ${v.desde}` : ""} (cruce por cédula)` +
+      (declaroOtro ? "" : "; no declaró este vínculo a la Contraloría");
+  }
   const quien = v.seccion === "A" ? `su ${(v.parentesco ?? "familiar").toLowerCase()} figura` : "figura";
   const periodo = v.desde || v.hasta || v.hasta_ilegible ? ` (${v.desde ?? "?"} a ${textoFin(v.hasta, v.hasta_ilegible)})` : "";
   return `${quien} como ${(v.rol ?? "vinculado").toLowerCase()} de "${v.nombre_declarado}"${periodo} (sección ${v.seccion} de la declaración)`;
@@ -269,7 +284,11 @@ export function alertaDeclarante(f: FilaDeclarante, r: ReglasDeclaraciones, titu
       const ganadas = delCaso.filter((c) => c.gano);
       motivos.push(`${nombre} declaró el cargo "${delCaso[0].cargo}" en ${delCaso.length} licitación(es) en la(s) que ofertó ${razon} (${ROL_TEXTO[delCaso[0].relacion]}: ${textoVinculo(v)}): ${delCaso.map((c) => `"${c.titulo ?? c.ocid}"`).slice(0, 3).join(", ")}${ganadas.length ? `. La empresa ganó ${ganadas.length} de ellas por ${fmtGs(monto)}` : ""}.`);
     } else {
-      motivos.push(`${razon} ganó ${delCaso.length} adjudicación(es) por ${fmtGs(monto)} ${TITULO_CASO[caso]} (${delCaso[0].cargo}, ${delCaso[0].cargo_desde ?? "?"} a ${textoFin(delCaso[0].cargo_hasta, delCaso[0].cargo_hasta_ilegible)}). En la declaración ${textoVinculo(v)}.`);
+      const declarados = e.vinculos.filter((x) => !porCedula(x));
+      const tv = textoVinculo(v, declarados.length > 0);
+      const vinculoTxt = porCedula(v) ? `${tv[0].toUpperCase()}${tv.slice(1)}.` : `En la declaración ${tv}.`;
+      motivos.push(`${razon} ganó ${delCaso.length} adjudicación(es) por ${fmtGs(monto)} ${TITULO_CASO[caso]} (${delCaso[0].cargo}, ${delCaso[0].cargo_desde ?? "?"} a ${textoFin(delCaso[0].cargo_hasta, delCaso[0].cargo_hasta_ilegible)}). ${vinculoTxt}`);
+      if (v.seccion === "abogacia" && declarados.length) motivos.push(`En la declaración ${textoVinculo(vinculoPrincipal(declarados))}.`);
       if (delCaso.some((c) => c.vinculo_fuera_de_fecha)) motivos.push(`Alguna adjudicación de ${razon} es de fuera de las fechas declaradas del vínculo con la empresa.`);
       if (caso === "misma_fuera" && delCaso.some((c) => c.distancia_meses === null)) {
         motivos.push(delCaso.some((c) => c.cargo_hasta_ilegible)
@@ -277,10 +296,14 @@ export function alertaDeclarante(f: FilaDeclarante, r: ReglasDeclaraciones, titu
           : "El cargo no tiene fechas en la declaración: no se sabe si lo ocupaba al adjudicarse.");
       }
     }
-    if (v.seccion !== "titular" && (v.palabras ?? 2) < 2) motivos.push(`"${v.nombre_declarado}" tiene una sola palabra distintiva: puede ser otra empresa con un nombre parecido. El nivel baja.`);
+    const abog = e.vinculos.filter((x) => x.seccion === "abogacia");
+    if (v.seccion !== "abogacia" && v.seccion !== "titular" && abog.length) {
+      motivos.push(`La Abogacía del Tesoro confirma el vínculo por cédula: ${[...new Set(abog.map((x) => (x.rol ?? "vinculado").toLowerCase()))].join(", ")} de ${razon}.`);
+    }
+    if (!e.vinculos.some(porCedula) && (v.palabras ?? 2) < 2) motivos.push(`"${v.nombre_declarado}" tiene una sola palabra distintiva: puede ser otra empresa con un nombre parecido. El nivel baja.`);
   }
   if (porEmpresa.size > 5) motivos.push(`Hay ${porEmpresa.size - 5} empresa(s) vinculada(s) más en la evidencia.`);
-  if (f.empresas.some((e) => e.vinculos.some((v) => v.seccion !== "titular"))) {
+  if (f.empresas.some((e) => porEmpresa.has(e.ruc) && !e.vinculos.some(porCedula))) {
     motivos.push("Las empresas se unieron por su razón social exacta, porque el portal de la Contraloría oculta los RUC declarados: verificar en la declaración antes de sacar conclusiones.");
   }
   if (cs.some((c) => c.relacion.startsWith("familiar"))) {
@@ -325,6 +348,20 @@ CALL (p, djs) {
   UNION
   MATCH (p)-[tt:ES_TITULAR_DE]->(e:Empresa) WHERE tt.rol IS NULL
   RETURN e, {seccion: 'titular', rol: 'titular del RUC', rol_tipo: 'propiedad', parentesco: null, desde: null, hasta: null,
+             nombre_declarado: null, palabras: null, declaracion: null, url: null} AS v
+  UNION
+  MATCH (p)-[tt:ES_TITULAR_DE]->(e:Empresa) WHERE tt.rol IS NOT NULL
+  RETURN e, {seccion: 'abogacia',
+             rol: CASE tt.rol WHEN 'directivo' THEN coalesce(tt.detalle, 'directivo')
+                              WHEN 'socio' THEN 'socio' ELSE 'beneficiario final' END
+                  + CASE WHEN tt.porcentaje IS NULL THEN ''
+                         WHEN tt.porcentaje = toInteger(tt.porcentaje) THEN ' (' + toString(toInteger(tt.porcentaje)) + ' %)'
+                         ELSE ' (' + toString(tt.porcentaje) + ' %)' END,
+             // Un directivo sin mando (suplente, vocal, junta de vigilancia…) no controla la empresa.
+             rol_tipo: CASE WHEN tt.rol <> 'directivo' THEN 'propiedad'
+                            WHEN toLower(coalesce(tt.detalle, '')) =~ '.*(suplente|vigilancia|vocal|secretari|tesorer|miembro).*' THEN 'empleo'
+                            ELSE 'direccion' END,
+             parentesco: null, desde: toString(tt.desde), hasta: null,
              nombre_declarado: null, palabras: null, declaracion: null, url: null} AS v
 }
 WITH p, djs, e, collect(DISTINCT v) AS vinculos

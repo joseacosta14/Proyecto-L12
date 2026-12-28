@@ -256,6 +256,32 @@ test("D5: el proveedor persona física solo cuenta en su comité (lo demás es D
   assert.deepEqual(coincidenciasDeclarante(conComite, REGLAS_D5).map((c) => [c.caso, c.nivel]), [["comite", "alta"]]);
 });
 
+test("D5 por cédula: la Abogacía agrega empresas no declaradas y confirma las declaradas", () => {
+  const abog = vinculo({ seccion: "abogacia", rol: "socio (30 %)", rol_tipo: "propiedad", nombre_declarado: null, palabras: null, declaracion: null });
+  // Solo en la Abogacía: no lo declaró a la Contraloría.
+  const solo = alertaD5(fila([cargo({})], [empresa({ vinculos: [abog], adjudicaciones: [adj("2025-03-01")] })]))!;
+  assert.equal(solo.nivel, "alta");
+  assert.ok(solo.motivos.some((m) => m.includes("Según la Abogacía del Tesoro es socio (30 %)") && m.includes("no declaró este vínculo")));
+  assert.ok(!solo.motivos.some((m) => m.includes("razón social exacta")), "unido por cédula: no hace falta la advertencia");
+
+  // Declarado con un nombre débil: la cédula lo confirma y el nivel no baja.
+  const debil = vinculo({ palabras: 1 });
+  const conf = fila([cargo({})], [empresa({ vinculos: [debil, abog], adjudicaciones: [adj("2025-03-01")] })]);
+  assert.equal(coincidenciasDeclarante(conf, REGLAS_D5)[0].nivel, "alta");
+  const a = alertaD5(conf)!;
+  assert.ok(a.motivos.some((m) => m.includes("La Abogacía del Tesoro confirma el vínculo por cédula: socio (30 %)")));
+  assert.ok(a.motivos.some((m) => m.includes("(sección D de la declaración)")), "lo declarado sigue siendo el vínculo principal");
+  assert.ok(!a.motivos.some((m) => m.includes("una sola palabra distintiva")));
+
+  // Un familiar declarado, pero la Abogacía dice que es él mismo: cuenta como propio.
+  const familiar = vinculo({ seccion: "A", parentesco: "HERMANO/A" });
+  const propio = fila([cargo({})], [empresa({ vinculos: [familiar, { ...abog, rol: "presidente", rol_tipo: "direccion" }], adjudicaciones: [adj("2025-03-01")] })]);
+  assert.equal(coincidenciasDeclarante(propio, REGLAS_D5)[0].relacion, "propio_control");
+  const ap = alertaD5(propio)!;
+  assert.ok(ap.motivos.some((m) => m.startsWith("En la declaración su hermano/a figura")));
+  assert.ok(!ap.motivos.some((m) => m.includes("no declaró este vínculo")), "declaró otro vínculo con la empresa");
+});
+
 test("D2: PEP proveedor o vinculado, y otra institución solo durante el cargo de PEP", () => {
   const concejal = cargo({ cargo: "CONCEJAL MUNICIPAL", pep: "electivo", desde: "2021-10-12" });
   const docente = cargo({ cargo: "DOCENTE", institucion: "UNA", instituciones: ["U1"], desde: "2010-01-01" });
