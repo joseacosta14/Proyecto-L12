@@ -5,6 +5,7 @@ Cada fuente entra al grafo por su propio script de carga. Todas son idempotentes
 | Fuente | Script | Qué aporta | Estado |
 |---|---|---|---|
 | DNIT (ex SET): listado de RUC | `npm run ingest:set` | Razón social oficial, estado del RUC y verificación del DV | ✅ listado del 2026-12-01 |
+| Abogacía del Tesoro: socios, directivos y beneficiarios finales | `npm run ingest:abogacia` | Quién es dueño o directivo de cada sociedad, por cédula | ✅ act. 2025-07-08: 7.283 vínculos de ~1.200 empresas del grafo |
 | SFP: nómina de funcionarios | `npm run ingest:sfp` | Quién figura en la nómina de qué entidad, qué mes y con qué cargo | ✅ 2021-11 a 2026-11 (2021-11 a 2023-12 cargados el 2026-12-27: D1 pasó de 149 a 310 alertas) |
 | DNCP: proveedores sancionados | `npm run ingest:sanciones` | Inhabilitaciones y amonestaciones con sus fechas | ✅ bajadas de la API v3 el 2026-12-27 (2.427 sanciones; 2.265 de 1.398 empresas del grafo) |
 | Contraloría: declaraciones juradas de intereses (DJCI) | `npm run descargar:djci` y `npm run ingest:djci` | Cargos públicos con fechas, comités de evaluación, vínculos con empresas propios y de familiares | ✅ 2023 a 2026-12 |

@@ -10,9 +10,9 @@
  * dígito verificador. El nombre se usa solo para confirmar: si no coincide,
  * puede ser un error de carga y el nivel baja.
  *
- * Solo cubre personas físicas. Los socios y representantes de empresas no
- * están en los datos abiertos, así que un funcionario que contrata a través
- * de una sociedad no aparece aquí.
+ * Solo cubre personas físicas. Los socios y directivos de la Abogacía del
+ * Tesoro ya están en el grafo (ES_TITULAR_DE con `rol`), pero no se usan acá
+ * todavía: los motivos hablan de "le adjudicó" y hay que redactarlos para sociedades.
  *
  * Niveles, por adjudicación:
  * - alta: figuraba en la nómina de la entidad convocante el mes de la adjudicación.
@@ -220,8 +220,9 @@ export function alertaD1(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): Alerta | n
 }
 
 const QUERY = `
-MATCH (p:Persona)-[:ES_TITULAR_DE]->(e:Empresa)
-WHERE (p)-[:TRABAJA_EN]->(:EntidadPublica)
+MATCH (p:Persona)-[tt:ES_TITULAR_DE]->(e:Empresa)
+WHERE tt.rol IS NULL // titular del RUC (OCDS); los socios y directivos de la Abogacía, todavía no
+  AND (p)-[:TRABAJA_EN]->(:EntidadPublica)
 CALL (p) {
   MATCH (p)-[t:TRABAJA_EN]->(ep:EntidadPublica)
   RETURN collect({codigo: ep.codigo, entidad: coalesce(ep.nombre_sfp, ep.nombre), meses: t.meses, cargos: t.cargos,

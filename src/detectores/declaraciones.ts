@@ -323,7 +323,7 @@ CALL (p, djs) {
   RETURN e, {seccion: v.seccion, rol: v.rol, rol_tipo: v.rol_tipo, parentesco: v.parentesco, desde: v.desde, hasta: v.hasta,
              hasta_ilegible: v.hasta_ilegible, nombre_declarado: v.nombre_declarado, palabras: v.palabras, declaracion: dj.id, url: dj.url} AS v
   UNION
-  MATCH (p)-[:ES_TITULAR_DE]->(e:Empresa)
+  MATCH (p)-[tt:ES_TITULAR_DE]->(e:Empresa) WHERE tt.rol IS NULL
   RETURN e, {seccion: 'titular', rol: 'titular del RUC', rol_tipo: 'propiedad', parentesco: null, desde: null, hasta: null,
              nombre_declarado: null, palabras: null, declaracion: null, url: null} AS v
 }

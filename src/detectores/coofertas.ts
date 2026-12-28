@@ -107,7 +107,7 @@ UNWIND rucs AS a
 UNWIND rucs AS b
 WITH x, a, b WHERE a < b
 RETURN a, b, CASE WHEN x:Contacto THEN x.tipo WHEN x:Direccion THEN 'direccion' ELSE 'persona' END AS tipo,
-       coalesce(x.valor, x.texto_normalizado, x.documento) AS valor
+       coalesce(x.valor, x.texto_normalizado, x.nombre_normalizado, x.documento) AS valor
 `;
 
 export async function cargarCoofertas(session: Session, p: ParametrosCoofertas): Promise<DatosCoofertas> {

@@ -66,7 +66,7 @@ CALL (emp) {
 }
 RETURN elementId(x) AS elementId,
        CASE WHEN x:Contacto THEN x.tipo WHEN x:Direccion THEN 'direccion' ELSE 'persona' END AS tipo,
-       coalesce(x.valor, x.texto_normalizado, x.documento) AS valor,
+       coalesce(x.valor, x.texto_normalizado, x.nombre_normalizado, x.documento) AS valor,
        empresas, co_ofertas, ejemplos_co_ofertas, x.fuente AS fuente
 `;
 

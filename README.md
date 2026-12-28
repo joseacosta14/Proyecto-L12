@@ -44,6 +44,7 @@ Se cargan después del OCDS, porque solo completan lo que ya está en el grafo. 
 
 ```bash
 npm run ingest:set -- data/raw/set/ruc*.zip                     # listado de RUC de la DNIT (ex SET)
+npm run ingest:abogacia                                          # socios, directivos y beneficiarios finales (data/raw/abogacia/)
 npm run ingest:sfp -- data/raw/sfp/funcionarios_*.csv.zip       # nómina de la SFP, uno o varios meses (--desde-cero para rehacer el cruce)
 npm run ingest:sanciones -- data/raw/sanciones/sanciones.csv    # sanciones de la DNCP exportadas a CSV
 npm run descargar:djci                                          # declaraciones de intereses de la Contraloría (unas 2 h y media, reanudable)

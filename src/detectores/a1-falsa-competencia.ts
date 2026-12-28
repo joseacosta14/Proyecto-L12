@@ -66,7 +66,7 @@ CALL (xs) {
   }
   RETURN collect({
     tipo: CASE WHEN x:Contacto THEN x.tipo WHEN x:Direccion THEN 'direccion' ELSE 'persona' END,
-    valor: coalesce(x.valor, x.texto_normalizado, x.documento),
+    valor: coalesce(x.valor, x.texto_normalizado, x.nombre_normalizado, x.documento),
     grado: grado
   }) AS compartidos
 }

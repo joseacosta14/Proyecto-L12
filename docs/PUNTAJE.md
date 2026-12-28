@@ -124,6 +124,16 @@ Lo que sí dicen, detector por detector (cuántas veces más sale en las sancion
 
 **Los pesos no cambian.** La sanción no mide lo que mide el puntaje y la diferencia en B8 y B7 puede deberse a algo que no se controló (el tamaño de la empresa). Si se quisiera un puntaje de "riesgo de incumplimiento", B8 y B7 serían candidatos a pesar más en él, pero eso es otra pregunta. Para calibrar este puntaje siguen haciendo falta casos de colusión o conflicto de interés con fuente pública en `data/calibracion/casos.csv`, y la causa de cada sanción (el inciso de la ley que aplica la resolución), que la API no trae.
 
+### Prueba retrospectiva: IMEDIC y Eurotec (2026-12-28)
+
+Un caso real, para ver si el puntaje habría avisado antes que los organismos de control. Es la compra COVID 382317 del MSPBS: por excepción, publicada el 2020-04-06, G. 85.220 millones, y ganan las dos únicas oferentes. Después vinieron la rescisión y la denuncia penal (2020-05-25), el sumario de la CONACOM (2020-06-11) y la inhabilitación de la DNCP por 28 meses (2020-09-23). La CONACOM las absolvió de colusión en 2021, porque ofertaron ítems distintos: el caso confirma la sanción, no la colusión.
+
+- **Solo con el OCDS:** 1,2 puntos (B7). En el OCDS de 2020 no comparten contacto ni dirección: el sistema no habría avisado.
+- **Con la Abogacía** (`ingest:abogacia`): comparten tres socios o beneficiarios personas físicas y tres sociedades socias. A1 alta, 26,2 puntos: puesto 29 de 7.490 adjudicadas de 2020, y el caso 25 de 2.313. A1 alerta en las 45 licitaciones en que ofertaron juntas, la primera en febrero de 2015.
+- **Límite:** no se sabe cuándo se publicó cada registro de la Abogacía (Ley 6446/2019). Para 2020 es creíble (los directivos figuran desde abril de 2019); para 2015, solo si los socios ya estaban a la vista en otro registro.
+
+Los pesos no cambian: es un solo caso.
+
 ## Reporte por licitación
 
 ```bash
