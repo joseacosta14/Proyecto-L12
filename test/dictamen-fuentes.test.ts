@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  aUnitarios, cruzarFuente, fuentesDerivadas, indiceEmpresas, leerDictamen, nombreDePresupuesto, nombresDeColumnas,
-  quitarColumnaCopia, resumirDictamen, type FilaDictamen,
+  aUnitarios, cruzarFuente, fuentesConRuc, fuentesDerivadas, indiceEmpresas, leerDictamen, nombreDePresupuesto, nombresDeColumnas,
+  quitarColumnaCopia, resumirDictamen, rucsParaFuente, type FilaDictamen,
 } from "../src/etl/fuentes/dictamen.js";
-import { alertaB10, type FilaB10 } from "../src/detectores/b10-referencia-dirigida.js";
+import { alertaB10, factorAdjudicado, type FilaB10 } from "../src/detectores/b10-referencia-dirigida.js";
 import type { Renglon } from "../src/etl/fuentes/ocr.js";
 
-// Casos de la revisión de la ANNP (474763) y la Policía (464541), 2026-12-28.
+// Casos de la revisión de la ANNP (474763), la Policía (464541) y Yguazú (459905), 2026-12-28.
 
 let id = 0;
 function renglon(y: number, palabras: [string, number][], ancho = 60): Renglon {
@@ -142,4 +142,61 @@ test("B10: cuentan las filas que no promedian; suben las fuentes derivadas y el 
 
 test("B10: sin alerta si dos columnas empatan con el referencial (cuadro de ofertas iguales)", () => {
   assert.equal(alertaB10(filaB10({ presupuestos: [] }, { validas: 8, igual: [8, 8], simetricas: [0, 0], no_promedia: 0, igual_no_promedia: [0, 0], derivadas: "[]" })), null);
+});
+
+// --- Yguazú, 459905 ---------------------------------------------------------------
+
+test("Dictamen: RUC de las fuentes en el texto del dictamen (\"… con RUC N° …\")", () => {
+  const texto = [
+    "a) Trece Representaciones y Servicios de Mirna Mercedes Narvaja O. con RUC 5259393-2",
+    "b) Constructora San Francisco de Francisco Medina con RUC N* 1190525-5",
+    "al oferente Macro Business con RUC 2050847-6, según Contrato de Obras N*01/2022",
+    "MUNICIPALIDAD DE YGUAZÚ RUC: 80024013-8", // sin "con": no es una fuente
+  ].join("\n");
+  const citadas = fuentesConRuc(texto);
+  assert.equal(citadas.length, 3);
+  assert.deepEqual(rucsParaFuente("Trece Representaciones y Servicios", citadas), ["5259393-2"]);
+  assert.deepEqual(rucsParaFuente("Constructora San Francisco", citadas), ["1190525-5"]);
+  assert.deepEqual(rucsParaFuente("MACRO BUSINESS", citadas), ["2050847-6"]);
+  assert.deepEqual(rucsParaFuente("Constructora", citadas), []); // sin palabras propias
+});
+
+test("Dictamen: códigos de ítem antes de los precios y referencial sin su total", () => {
+  // "4 Retiro de puertas 6,00 un 12 0 0 71.652 429.912 50.000 300.000 28.348 170.088 50.000 300.0001"
+  assert.deepEqual(aUnitarios(6, [12, 0, 0, 71_652, 429_912, 50_000, 300_000, 28_348, 170_088, 50_000, 300_000]), [71_652, 50_000, 28_348, 50_000]);
+  const montos = [12, 0, 0, 71_652, 429_912, 50_000, 300_000, 28_348, 170_088, 50_000];
+  assert.equal(aUnitarios(6, montos), null);
+  assert.deepEqual(aUnitarios(6, montos, true), [71_652, 50_000, 28_348, 50_000]);
+  const renglones = [renglon(100, [["4", 50], ["Retiro", 150], ["6,00", 400], ["un", 450],
+    ...["12", "0", "0", "71.652", "429.912", "50.000", "300.000", "28.348", "170.088", "50.000", "300.0001"].map((t, k) => [t, 500 + 150 * k] as [string, number])])];
+  const [f] = leerDictamen([{ pagina: 1, renglones }]);
+  assert.deepEqual([f.estado, f.fuentes, f.referencial, f.total], ["promedio", [71_652, 50_000, 28_348], 50_000, null]);
+});
+
+test("B10: factor constante con las cantidades truncadas del OCDS", () => {
+  // Dictamen: 64,30 m2 a 45.000; 16,85 m2 a 115.000; 2 un a 850.000 y a 2.500.000; 9 un a 50.000.
+  const cantidades = [64.3, 16.85, 2, 2, 9, 1, 1];
+  const referenciales = [45_000, 115_000, 850_000, 2_500_000, 50_000, 1_300_000, 350_000];
+  // Adjudicado: el OCDS trunca a 64 y 16, y redondea el unitario (45.000 × 1,097 = 49.365 → 49.400).
+  const items = [
+    { cantidad: 64, precio_unitario: 49_400, n_items: 1 }, { cantidad: 16, precio_unitario: 126_200, n_items: 1 },
+    { cantidad: 2, precio_unitario: 932_450, n_items: 1 }, { cantidad: 2, precio_unitario: 2_742_500, n_items: 1 },
+    { cantidad: 9, precio_unitario: 54_850, n_items: 1 }, { cantidad: 1, precio_unitario: 1_426_100, n_items: 1 },
+    { cantidad: 1, precio_unitario: 383_950, n_items: 1 },
+  ];
+  const f = factorAdjudicado(cantidades, referenciales, items)!;
+  assert.equal(f.factor, 1.097);
+  assert.equal(f.aproximado, true);
+  assert.ok(f.items >= 6, `items: ${f.items}`);
+});
+
+test("B10: un descuento parejo no agrava, y hacen falta filas comprobadas", () => {
+  const cantidades = [1, 2, 3, 4], referenciales = [100_000, 200_000, 300_000, 400_000];
+  const items = cantidades.map((c, k) => ({ cantidad: c, precio_unitario: referenciales[k] * 0.8, n_items: 1 }));
+  const base = filaB10({ presupuestos: [], ganadores: [] }, { derivadas: "[]", cantidades, referenciales });
+  assert.equal(alertaB10({ ...base, items })!.nivel, "media"); // × 0,8: reajuste de la subasta a la baja
+  const caro = items.map((it) => ({ ...it, precio_unitario: it.precio_unitario / 0.8 * 1.097 }));
+  assert.equal(alertaB10({ ...base, items: caro })!.nivel, "alta");
+  // Solo filas que no promedian (456371 de Iruña): sin alerta.
+  assert.equal(alertaB10(filaB10({}, { validas: 0, igual: [0, 0, 0], no_promedia: 8, igual_no_promedia: [0, 2, 6] })), null);
 });

@@ -19,7 +19,7 @@ import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { idLlamadoDeRuta, leerDictamen, nombreDePresupuesto, nombresDeColumnas, resumirDictamen, rucsEnTexto, type FilaDictamen } from "../src/etl/fuentes/dictamen.js";
+import { fuentesConRuc, idLlamadoDeRuta, leerDictamen, rucsParaFuente, nombreDePresupuesto, nombresDeColumnas, resumirDictamen, rucsEnTexto, type FilaDictamen } from "../src/etl/fuentes/dictamen.js";
 import { normalizeName } from "../src/etl/normalize.js";
 import { montosEn, renglonesBbox } from "../src/etl/fuentes/ocr.js";
 
@@ -153,12 +153,21 @@ async function main() {
       // Las columnas sin presupuesto propio toman el nombre del encabezado de la planilla, si lo trae,
       // y los RUC de las páginas que nombran solo a esa fuente.
       const encabezado = nombresDeColumnas(doc.paginas, r.columnas ?? 0);
+      // "… de Francisco Medina con RUC N° 1190525-5": los RUC que el dictamen y las solicitudes dan
+      // junto al nombre de cada fuente (Yguazú, 459905).
+      const citadas = (await Promise.all((await readdir(dirname(json))).filter((f) => /\.(ocr\.)?txt$/.test(f))
+        .map(async (f) => fuentesConRuc(await readFile(join(dirname(json), f), "utf8"))))).flat();
       if (encabezado) {
         for (const [k, nombre] of encabezado.entries()) {
           if (fuentes[k]) continue;
           const otros = encabezado.filter((_, j) => j !== k);
           fuentes[k] = { nombre, parte: 0, rucs: rucsDeNombre(doc.paginas, nombre, otros), nombre_fuente: nombre, rucs_solicitud: [], origen: "encabezado" } as (typeof fuentes)[number];
         }
+      }
+      for (const f of fuentes) {
+        if (!f) continue;
+        const extra = rucsParaFuente(f.nombre_fuente, citadas).filter((x) => !f.rucs_solicitud.includes(x));
+        f.rucs_solicitud = [...f.rucs_solicitud, ...extra];
       }
       const id_llamado = idLlamadoDeRuta(json);
       await writeFile(`${base}.dictamen.json`, JSON.stringify({ pdf: doc.pdf, sha256: doc.sha256, id_llamado, resumen: r, fuentes, filas }, null, 1));

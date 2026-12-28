@@ -115,7 +115,7 @@ export interface FilaB10 {
 
 const QUERY = `
 MATCH (inst:Institucion)-[:CONVOCA]->(l:Licitacion)-[:TIENE_DICTAMEN]->(d:DictamenCosto)
-WHERE d.validas + coalesce(d.no_promedia, 0) >= $minFilas
+WHERE d.validas >= $minFilas
 CALL (l, d, inst) {
   OPTIONAL MATCH (d)-[u:USA_PRESUPUESTO]->(e:Empresa)
   WITH l, inst, u, e WHERE e IS NOT NULL
@@ -158,7 +158,51 @@ RETURN elementId(l) AS elementId, l.ocid AS ocid, coalesce(l.id_llamado, d.id_ll
  * cuando agrupa, el precio es un promedio ponderado). Devuelve el factor más frecuente, redondeado a
  * milésimas, y en cuántos de los ítems cruzados se repite.
  */
-export function factorAdjudicado(cantidades: number[], referenciales: number[], items: ItemB10[]): { factor: number; items: number; cruzados: number } | null {
+export function factorAdjudicado(
+  cantidades: number[], referenciales: number[], items: ItemB10[], minItems = 3, minParte = 0.6,
+): { factor: number; items: number; cruzados: number; aproximado?: boolean } | null {
+  const exacto = factorExacto(cantidades, referenciales, items);
+  if (exacto && exacto.items >= minItems && exacto.items / exacto.cruzados >= minParte) return exacto;
+  const aprox = factorPorCantidadTruncada(cantidades, referenciales, items);
+  if (aprox && aprox.items >= minItems && aprox.items / aprox.cruzados >= minParte) return aprox;
+  return exacto;
+}
+
+/**
+ * El OCDS a veces trunca las cantidades (64 por 64,30 en Yguazú, 459905) y muchas filas comparten la
+ * cantidad, así que el cruce exacto no encuentra los ítems. Cada ítem vota por los factores de todas las
+ * filas con la misma parte entera de la cantidad; cuenta para un factor si alguno queda a ±0,002 (el
+ * oferente redondea el unitario: 45.000 × 1,097 se ofertó como 49.400). Un factor constante junta los
+ * votos de casi todos los ítems; uno casual, no.
+ */
+function factorPorCantidadTruncada(cantidades: number[], referenciales: number[], items: ItemB10[]) {
+  const porItem: number[][] = [];
+  for (const it of items) {
+    if ((it.n_items ?? 1) !== 1) continue;
+    const q = Math.floor(it.cantidad + 1e-9);
+    const fs = cantidades.flatMap((c, k) => (c > 0 && Math.floor(c + 1e-9) === q && referenciales[k] ? [it.precio_unitario / referenciales[k]] : []));
+    if (fs.length) porItem.push(fs);
+  }
+  if (!porItem.length) return null;
+  const candidatos = new Map<number, number>();
+  for (const fs of porItem) for (const f of fs) { const r = Math.round(1000 * f) / 1000; candidatos.set(r, (candidatos.get(r) ?? 0) + 1); }
+  let mejor: { factor: number; items: number } | null = null;
+  for (const [f, exactos] of [...candidatos.entries()].sort((a, b) => b[1] - a[1])) {
+    const n = porItem.filter((fs) => fs.some((x) => Math.abs(x - f) <= 0.002)).length;
+    if (!mejor || n > mejor.items || (n === mejor.items && exactos > (candidatos.get(mejor.factor) ?? 0))) mejor = { factor: f, items: n };
+  }
+  if (!mejor) return null;
+  // Se informa la mediana de los factores que coinciden (1,097 en Yguazú y no el centro de la ventana).
+  const m = mejor.factor;
+  const cerca = porItem.flatMap((fs) => {
+    const x = fs.filter((v) => Math.abs(v - m) <= 0.002).sort((a, b) => Math.abs(a - m) - Math.abs(b - m))[0];
+    return x === undefined ? [] : [x];
+  }).sort((a, b) => a - b);
+  const mediana = Math.round(1000 * cerca[Math.floor(cerca.length / 2)]) / 1000;
+  return { factor: mediana, items: mejor.items, cruzados: porItem.length, aproximado: true };
+}
+
+function factorExacto(cantidades: number[], referenciales: number[], items: ItemB10[]): { factor: number; items: number; cruzados: number } | null {
   const cuenta = new Map<number, number>();
   let cruzados = 0;
   for (const it of items) {
@@ -195,7 +239,9 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
   const noProm = d.no_promedia ?? 0;
   const igualNo = d.igual_no_promedia ?? [];
   const filas = d.validas + noProm;
-  if (filas < p.minFilas || !d.igual.length) return null;
+  // Las filas que no promedian no tienen la aritmética que las confirme: se suman a las comprobadas,
+  // pero hacen falta al menos `minFilas` comprobadas (en la 456371 de Iruña solo había 8 sin comprobar).
+  if (d.validas < p.minFilas || !d.igual.length) return null;
   const total = d.igual.map((v, k) => v + (igualNo[k] ?? 0));
   const c = total.reduce((m, v, k, a) => (v > a[m] ? k : m), 0);
   const igual = total[c];
@@ -212,8 +258,10 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
       : d.nombres_fuente[k] ? `«${d.nombres_fuente[k]}» (sin RUC en el grafo)` : `la columna ${k + 1} (fuente sin identificar)`;
   };
   const nombreFuente = nombreColumna(c);
-  const factor = factorAdjudicado(d.cantidades, d.referenciales, f.items);
-  const conFactor = factor && factor.items >= p.minItemsFactor && factor.items / factor.cruzados >= p.minProporcion ? factor : null;
+  const factor = factorAdjudicado(d.cantidades, d.referenciales, f.items, p.minItemsFactor, p.minProporcion);
+  // Solo agrava un factor de 1 o más: el ganador cobra el referencial o algo encima. Un descuento
+  // parejo (× 0,8 en la Policía, 464541) es el reajuste proporcional de la subasta a la baja.
+  const conFactor = factor && factor.factor >= 1 && factor.items >= p.minItemsFactor && factor.items / factor.cruzados >= p.minProporcion ? factor : null;
 
   const agravantes: string[] = [];
   if (pres?.gano_aqui) agravantes.push(`${nombreEmpresa(pres)} ganó este llamado: la referencia es su propio presupuesto.`);
@@ -232,9 +280,10 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
   const otraGano = f.presupuestos.find((x) => x.columna !== c && x.gano_aqui);
   if (otraGano) agravantes.push(`${nombreEmpresa(otraGano)}, que dio otro de los presupuestos de la referencia, ganó este llamado.`);
   if (conFactor) {
-    agravantes.push(conFactor.factor === 1
+    const nota = conFactor.aproximado ? " (El OCDS trunca las cantidades: los ítems se cruzaron por la parte entera de la cantidad, con una tolerancia de ±0,002 en el factor.)" : "";
+    agravantes.push((conFactor.factor === 1
       ? `El precio adjudicado es el referencial, al guaraní, en ${conFactor.items} de ${conFactor.cruzados} ítems cruzados con el OCDS.`
-      : `El precio adjudicado es el referencial ${fmtFactor(conFactor.factor)} en ${conFactor.items} de ${conFactor.cruzados} ítems cruzados con el OCDS: un factor constante.`);
+      : `El precio adjudicado es el referencial ${fmtFactor(conFactor.factor)} en ${conFactor.items} de ${conFactor.cruzados} ítems cruzados con el OCDS: un factor constante.`) + nota);
   }
   let nivel: Nivel = agravantes.length ? "alta" : "media";
   const pocas = filas < p.minFilasPlenas;

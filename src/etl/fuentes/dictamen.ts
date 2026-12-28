@@ -105,13 +105,18 @@ const ORDEN: EstadoFila[] = ["valida", "reparada", "promedio", "no_promedia", "t
  * devuelve los unitarios. Un 0 suelto es una fuente sin precio en esa fila y se descarta (la columna
  * del contrato 456151 está en 0 en casi todas las filas). Null si no todos los montos forman pares.
  */
-export function aUnitarios(cant: number, montos: number[]): number[] | null {
+export function aUnitarios(cant: number, montos: number[], ultimoSuelto = false): number[] | null {
   if (!Number.isFinite(cant) || cant <= 0) return null;
   const out: number[] = [];
-  for (let i = 0; i < montos.length;) {
+  // Códigos de ítem antes de los precios ("12", "Lote 2 17" en Yguazú, 459905): enteros chicos al principio.
+  let inicio = 0;
+  while (inicio < montos.length && montos[inicio] > 0 && montos[inicio] < 100) inicio++;
+  for (let i = inicio; i < montos.length;) {
     const u = montos[i], t = montos[i + 1];
     if (u > 0 && t !== undefined && Math.abs(u * cant - t) <= Math.max(2, t * 0.0005)) { out.push(u); i += 2; }
     else if (u === 0) i++;
+    // Con `ultimoSuelto`, el último monto puede venir sin su total (el OCR lo leyó mal: "300.0001").
+    else if (ultimoSuelto && i === montos.length - 1) { out.push(u); i++; }
     else return null;
   }
   return out.length >= 3 ? out : null;
@@ -143,6 +148,15 @@ function interpretar(cant: number, montos: number[]): Pick<FilaDictamen, "fuente
     }
     const fuentes = unit.slice(0, -1);
     if (noPromedia(fuentes, referencial)) return { fuentes, referencial, total, estado: "no_promedia" };
+  }
+  // El referencial sin su total: solo cuenta si el promedio cierra, y sin el total queda como "promedio".
+  const suelto = unit ? null : aUnitarios(cant, montos, true);
+  if (suelto) {
+    const referencial = suelto.at(-1)!;
+    for (let k = suelto.length - 1; k >= 2; k--) {
+      const fuentes = suelto.slice(suelto.length - 1 - k, -1);
+      if (Math.abs(fuentes.reduce((x, y) => x + y, 0) / fuentes.length - referencial) <= 1) return { fuentes, referencial, total: null, estado: "promedio" };
+    }
   }
   const variantes: number[][] = [montos];
   const sinChicos = montos.filter((m) => m >= 100);
@@ -345,7 +359,7 @@ export function quitarColumnaCopia(filas: FilaDictamen[]): FilaDictamen[] {
  * Se descartan los grupos de palabras de encabezado. Devuelve los últimos `columnas` nombres antes del
  * promedio, o null si no alcanzan.
  */
-const DE_ENCABEZADO = /^(item|ítem|n[°º]?|descripci[oó]n|del?|bien|bienes|obras?|o|y|servicios?|c[oó]digo|cat[aá]logo|u\.?m\.?|unidad|medida|cant\.?|cantidad|precios?|unitarios?|totale?s?|referencial|rubro|especificaciones|t[eé]cnicas|la|los|las|el|,)$/i;
+const DE_ENCABEZADO = /^(item|ítem|n[°º]?|descripci[oó]n|del?|bien|bienes|obras?|o|y|servicios?|c[oó]digo|cat[aá]logo|u\.?m\.?|unidad|medida|cant\.?|cantidad|precios?|unitarios?|totale?s?|referencial|referenciales|rubro|especificaciones|t[eé]cnicas|la|los|las|el|con|en|a|potenciales|oferentes?|presupuestos?|municipalidades|organismos|entidades|conforme|adjudicados?|propia|convocante|datos|publicados|sistema|informaci[oó]n|contrataciones|p[uú]blicas|a[nñ]o|,)$/i;
 
 export function nombresDeColumnas(paginas: { renglones: Renglon[] }[], columnas: number): string[] | null {
   if (columnas < 1) return null;
@@ -364,7 +378,9 @@ export function nombresDeColumnas(paginas: { renglones: Renglon[] }[], columnas:
       const nombres = grupos
         .map((g) => g.filter((w) => w && !DE_ENCABEZADO.test(w.replace(/[,.;:]+$/, ""))).join(" ").trim())
         .filter((n) => /\p{L}{2,}/u.test(n));
-      if (nombres.length >= columnas) return nombres.slice(-columnas);
+      const ultimos = nombres.slice(-columnas);
+      // Nombres repetidos o sin letras propias son rótulos partidos, no fuentes.
+      if (nombres.length >= columnas && new Set(ultimos.map((n) => n.toUpperCase())).size === columnas) return ultimos;
     }
   }
   return null;
@@ -492,6 +508,42 @@ export function rucsEnTexto(texto: string): string[] {
   const out = new Set<string>();
   for (const m of texto.matchAll(/\bR\.?\s*U\.?\s*C\b[.:;,]?\s*(?:N[^\s\d]{0,3}\s*)?[.:;,]?\s*(\d{1,3}(?:\.\d{3}){1,2}|\d{5,9})\s*[-–]\s*(\d)\b/gi)) {
     out.add(`${m[1].replace(/\./g, "").replace(/^0+/, "")}-${m[2]}`);
+  }
+  return [...out];
+}
+
+/**
+ * Fuentes que el dictamen o la solicitud nombran con su RUC en el mismo renglón: "b) Constructora San
+ * Francisco de Francisco Medina con RUC N° 1190525-5" (Yguazú, 459905). Sirve cuando el presupuesto no
+ * trae el RUC de quien lo firma (el de Trece trae solo el de la municipalidad) o el OCR lo lee mal.
+ */
+export function fuentesConRuc(texto: string): { nombre: string; rucs: string[] }[] {
+  const out: { nombre: string; rucs: string[] }[] = [];
+  for (const linea of texto.split(/\n/)) {
+    const m = /^(.*?)\b(?:con\s+|,\s*)R\.?\s*U\.?\s*C\b/i.exec(linea);
+    if (!m) continue;
+    const rucs = rucsEnTexto(linea.slice(m.index + m[1].length));
+    const nombre = m[1].replace(/^\s*[a-z0-9]\)\s*/i, "").replace(/[\s,;:-]+$/, "").trim();
+    if (rucs.length && /\p{L}{3,}/u.test(nombre)) out.push({ nombre, rucs });
+  }
+  return out;
+}
+
+/** Palabras que no distinguen a una fuente de otra al buscarla por el nombre en el texto. */
+const NO_DISTINGUEN = new Set(["CONSTRUCTORA", "CONSTRUCCIONES", "CONTRUCCIONES", "EMPRESA", "SERVICIOS", "SERVICIO", "INGENIERIA",
+  "REPRESENTACIONES", "COMERCIAL", "CORPORACION", "GRUPO", "IMPORT", "PRESUPUESTO", "PRECIOS", "REFERENCIAL", "COTIZACION", "PARAGUAY"]);
+
+/**
+ * RUC de una fuente entre los que nombra el texto (`fuentesConRuc`): los de los renglones que
+ * contienen alguna palabra propia del nombre de la fuente ("TRECE", "FRANCISCO", "MACRO").
+ */
+export function rucsParaFuente(nombre: string, citadas: { nombre: string; rucs: string[] }[]): string[] {
+  const propias = normalizeName(nombre).split(" ").filter((w) => w.length >= 4 && !NO_DISTINGUEN.has(w));
+  if (!propias.length) return [];
+  const out = new Set<string>();
+  for (const c of citadas) {
+    const palabras = new Set(normalizeName(c.nombre).split(" "));
+    if (propias.some((w) => palabras.has(w))) for (const r of c.rucs) out.add(r);
   }
   return [...out];
 }
