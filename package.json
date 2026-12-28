@@ -32,7 +32,8 @@
     "aml:evaluar": "tsx scripts/aml-evaluar.ts",
     "vigilar": "tsx scripts/vigilar-dncp.ts",
     "ocr": "tsx scripts/ocr-pdf.ts",
-    "dictamenes": "tsx scripts/leer-dictamenes.ts"
+    "dictamenes": "tsx scripts/leer-dictamenes.ts",
+    "caso:ampliar": "tsx scripts/ampliar-caso.ts"
   },
   "engines": {
     "node": ">=20"

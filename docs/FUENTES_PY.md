@@ -149,6 +149,25 @@ No publica una lista de PEP. Los sujetos obligados arman la suya con fuentes com
 
 **Listas.** `npm run ingest:listas` crea `(:Empresa|Persona)-[:EN_LISTA]->(:ListaInternacional)` solo cuando coinciden el RUC o la cédula y la lista indica Paraguay (sin ese filtro, cuatro documentos extranjeros coincidían con cédulas paraguayas). Lo que coincide solo por nombre va a `data/casos/listas/por-nombre.csv`. No activa C3 ni suma puntaje. Resultado: 1 por RUC y 3 por nombre.
 
+### Fuentes para narcolavado (revisión del 2026-12-28)
+
+Revisión para evaluar un dominio de narcolavado: qué fuente da datos **por empresa o persona**, no solo agregados. Nada de esto se cargó.
+
+| Fuente | Acceso | Qué trae | Sirve para |
+|---|---|---|---|
+| **Abogacía del Tesoro** (ya en `data/raw/abogacia/`) | ✅ CSV | 33.267 sociedades de todo el país, no solo proveedoras (inscriptas casi todas de 2017 a 2020); **solo 10.310 (31 %) tienen alguna persona cargada**, el resto es solo la ficha de inscripción. Socios (11.992) y beneficiarios finales (21.550), casi todos **con cédula**, más ocupación, domicilio y directivos. 468 síndicos: solo 2 en 5 empresas o más. Sin escribano | Base del dominio: dueños comunes, rubros sin relación (por la denominación) y perfil de los dueños |
+| **Gaceta Oficial**, sección Avisos ([gacetaoficial.gov.py](https://www.gacetaoficial.gov.py)) | ✅ buscador (`POST /index/buscarContenidos`, tipo 73589 = Constitución de Sociedad) y PDF con texto (`/index/getDocumento/{id}`) desde 2018 al menos | Extracto de constitución con **escribano**, socios, capital, objeto, domicilio y síndico, **sin cédula**. También cesión de cuotas, aumento de capital y asambleas | Muy poca cobertura: unas 10 constituciones por año (4 en 2026), cuando se constituyen miles. La ley pide el extracto en un diario, no en la Gaceta. No alcanza para medir la centralidad de los escribanos. El `robots.txt` no bloquea `/index/`; bajar despacio |
+| **MADES**, relatorios de impacto ambiental ([buscador](https://www.mades.gov.py/areas-tematicas/control-de-los-recursos-naturales/relatorio-impacto-ambiental/)) | ✅ GET con `proponente`, `proyecto`, `ubicacion` y `ano`; 14.598 registros en 730 páginas | Proponente (empresa o persona y su representante legal), proyecto, distrito y vencimiento. «Pista» da 20 y «ganader» 828 | Estancias, pistas y loteos de una empresa o persona. Una pista **con** licencia es casi siempre para fumigar: las clandestinas no piden licencia |
+| **DNIT, comercio exterior** | ❌ | El portal de datos abiertos está vacío y no hay datos por importador o exportador; desde 2024 la DNIT dice que lo revisa por el secreto (art. 22). Publica los 500 mayores contribuyentes (PDF) y contribuyentes por departamento | Volumen exportado por empresa: solo por pedido de acceso a la información (ya pendiente) |
+| **datos.gov.py** | ❌ en mantenimiento | — | Probar más adelante |
+| **SENACSA** | ❌ 403 desde aquí; no se encontró un registro público de establecimientos y dueños | — | Pedido de acceso a la información |
+| **INFONA** | ❌ no responde; las resoluciones de planes de uso de la tierra están en FAOLEX, sin lista de titulares | — | Pedido de acceso a la información |
+| **OFAC** (ya cargada) | ✅ | 20 entradas con país Paraguay: **1 sola** del programa antinarcóticos (SDNTK); el resto es terrorismo (SDGT) y Magnitsky (GLOMAG) | No alcanza como semillas |
+| **Corte, datos abiertos** | ✅ solo causas de corrupción | El portal no publica otras causas. En las 925 cargadas: 58 de lavado, 7 de contrabando y 2 de drogas, sin cédula | La consulta general de causas es por nombre, una a una |
+| **Fiscalía y SENAD** | ❌ no responden desde aquí | Comunicados de operativos | Leerlos en el navegador integrado; nombres sin cédula |
+
+**Conclusión.** Ver [NARCOLAVADO.md](NARCOLAVADO.md): no se armó un dominio, sino una herramienta que amplía un caso conocido. Sí hay datos por empresa: la Abogacía, con cédula, y el MADES, por nombre. Los que harían la diferencia no se pueden bajar: exportaciones por empresa, ganado y tierras por titular, y causas de narcotráfico con cédula. Hay pocas semillas confirmables; sirven para validar a mano y no para ampliar la red.
+
 ## Orden propuesto
 
 1. **Abogacía del Tesoro:** ✅ ingesta, A1 por socios y beneficiarios finales y D1 para sociedades y D2/D5 por cédula (2026-12-28).
@@ -165,3 +184,5 @@ No publica una lista de PEP. Los sujetos obligados arman la suya con fuentes com
 - [Firmas sancionadas facturaron al Estado (Última Hora)](https://www.ultimahora.com/firmas-sancionadas-facturaron-g-70-mil-millones-al-estado-gracias-la-justicia-n1088171)
 - [Informe de resultados 2022–2024 de Paraguay en la OGP](https://www.opengovpartnership.org/wp-content/uploads/2026/08/Paraguay_Results-Report_2022-2024_for-public-comment_ES-.pdf)
 - [DNIT detecta irregularidades en facturas de 3.000 RUC (Última Hora)](https://www.ultimahora.com/detectan-irregularidades-en-facturas-de-3-000-ruc)
+- [DNIT actualizará portal de datos abiertos (ABC Color, 2024)](https://www.abc.com.py/economia/2024/12/20/dnit-actualizara-portal-de-datos-abiertos/)
+- [Ley 388/94 de sociedades anónimas: publicación del extracto (Justia)](https://paraguay.justia.com/nacionales/leyes/ley-388-aug-18-1994/gdoc)

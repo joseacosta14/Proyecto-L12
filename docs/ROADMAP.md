@@ -94,6 +94,9 @@ L1 estructuración de efectivo, L2 ciclo de fondos, L3 cuenta de paso, L4 perfil
 ### S. Empresas de fachada (dominio societario, datos públicos reales)
 S1 posible testaferro, S2 capital desproporcionado, S3 empresa recién inscripta y S4 red de sociedades. Detalle en [SOCIETARIO.md](SOCIETARIO.md).
 
+### Narcolavado (sin detectores)
+Con datos públicos no se arma un dominio con puntaje: la Abogacía no tiene a los dueños y no hay comercio exterior ni ganado por titular. `npm run caso:ampliar` arma la ficha de un caso conocido a partir de sus imputados (padrón de RUC, Abogacía, DNCP y MADES). Detalle en [NARCOLAVADO.md](NARCOLAVADO.md).
+
 ### Puntaje
 `riesgo(licitacion) = Σ peso_i × indicador_i`. Los pesos se calibran contra casos públicos conocidos (sanciones de la DNCP, causas judiciales) y se documenta cada ajuste. Implementado en la Fase 9: [PUNTAJE.md](PUNTAJE.md).
 
