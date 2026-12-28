@@ -20,12 +20,15 @@
  * - alta: figuraba en la nómina de la entidad convocante el mes de la adjudicación.
  * - media: figuró en esa entidad dentro de `mesesCercania` meses de la adjudicación,
  *   pero no ese mes (entró después, salió antes, o la entidad no publicó esa nómina).
- * - baja: ese mes figuraba en la nómina de otra entidad pública.
+ * - baja: ese mes figuraba en la nómina de otra entidad pública. Sube a media si
+ *   el cargo en esa entidad es político (ministro, intendente, concejal… según
+ *   `tipoPep`): su influencia no se limita a su propia entidad.
  * La alerta toma el nivel más alto de sus adjudicaciones.
  */
 import type { Session } from "neo4j-driver";
 import { normalizeName } from "../etl/normalize.js";
 import { nombreSetNormalizado } from "../etl/fuentes/set.js";
+import { tipoPep } from "../etl/fuentes/contraloria.js";
 import { nivelPorLicitacion, type Alerta, type Detector, type Nivel } from "./tipos.js";
 import { ADJUDICACION_CANCELADA, bajarNivel, fmtGs } from "./umbrales.js";
 
@@ -163,6 +166,17 @@ export const SERVICIO_PERSONAL = /consultor|asesor/i;
 
 const periodo = (meses: string[]) => (meses.length ? `${meses[0]} a ${meses[meses.length - 1]}` : "sin meses");
 
+/**
+ * Cargo político según `tipoPep` (el mismo criterio que D2). Los consejos de las
+ * universidades nacionales no cuentan: los integran docentes y estudiantes.
+ */
+export function cargoPolitico(cargo: string, entidad: string | null): boolean {
+  return !!tipoPep(cargo, entidad) && !/UNIVERSIDAD/i.test(entidad ?? "");
+}
+
+const textoPolitico = (cargos: string[]) =>
+  `El cargo es político (${cargos.slice(0, 3).join("; ").toLowerCase()}): su influencia no se limita a su entidad, por eso sube a nivel medio. La nómina no dice si tenía el cargo justo ese mes, solo que lo tuvo en esa entidad.`;
+
 /** Cargos de mando: los que deciden por la sociedad. */
 export const CARGO_DE_MANDO = /presiden|gerent|represent|apoderad|administrador|director\s+titular|directora\s+titular|^director(a)?$/i;
 
@@ -194,6 +208,11 @@ export function alertaD1(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): Alerta | n
   const deTipo = cs.filter((c) => c.tipo === principal);
   const monto = deTipo.reduce((s, c) => s + (c.monto ?? 0), 0);
   const entidades = [...new Set(deTipo.map((c) => c.entidad ?? "entidad sin nombre"))];
+  // Cargos políticos (PEP) en la entidad donde figura, para el caso "otra entidad".
+  const cargosPoliticos = principal === "otra_entidad_en_funciones"
+    ? [...new Set(deTipo.flatMap((c) => c.cargos.filter((x) => cargoPolitico(x, c.entidad))))]
+    : [];
+  if (cargosPoliticos.length) nivel = "media";
   const roles = f.roles ?? [];
   const sociedad = roles.length > 0;
   const nombre = sociedad ? (f.nombre_persona ?? `cédula ${f.documento}`) : (f.razon_social ?? f.nombre_persona ?? f.ruc);
@@ -213,6 +232,7 @@ export function alertaD1(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): Alerta | n
     } else {
       motivos.push(`${quien} figuraba en la nómina de ${entidades.join(", ")} cuando otra entidad adjudicó a la sociedad ${deTipo.length} vez/veces por ${fmtGs(monto)}. No es la convocante, pero conviene revisar el caso.`);
     }
+    if (cargosPoliticos.length) motivos.push(textoPolitico(cargosPoliticos));
     if (!roles.some((r) => rolFuerte(r, p))) {
       nivel = bajarNivel(nivel);
       motivos.push("Su vínculo con la sociedad es débil (directivo sin cargo de mando o socio minoritario): baja un nivel.");
@@ -233,6 +253,7 @@ export function alertaD1(f: FilaD1, p: ParametrosD1 = PARAMETROS_D1): Alerta | n
     }
   } else {
     motivos.push(`${nombre} (cédula ${f.documento}) figuraba en la nómina de ${entidades.join(", ")} cuando otra entidad le adjudicó ${deTipo.length} vez/veces por ${fmtGs(monto)}. No es la convocante: un funcionario puede vender a otras entidades, pero conviene revisar el caso.`);
+    if (cargosPoliticos.length) motivos.push(textoPolitico(cargosPoliticos));
   }
   const vinc = f.vinculos.filter((v) => deTipo.some((c) => c.entidad === v.entidad));
   for (const v of vinc) {

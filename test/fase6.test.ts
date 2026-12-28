@@ -12,7 +12,7 @@ import { AcumuladorSfp, filaSfp } from "../src/etl/fuentes/sfp.js";
 import { entradasZip, lineasZip } from "../src/etl/fuentes/zip.js";
 import { codigoPgn } from "../src/etl/ocds/mapper.js";
 import { alertaC3, coincidenciasC3, type FilaC3 } from "../src/detectores/c3-proveedor-sancionado.js";
-import { alertaD1, coincidencias, describirRoles, mesesEntre, nombresCoinciden, rolFuerte, type FilaD1 } from "../src/detectores/d1-funcionario-proveedor.js";
+import { alertaD1, cargoPolitico, coincidencias, describirRoles, mesesEntre, nombresCoinciden, rolFuerte, type FilaD1 } from "../src/detectores/d1-funcionario-proveedor.js";
 
 // --- Zip y CSV ----------------------------------------------------------------
 
@@ -215,6 +215,26 @@ test("D1: si el nombre no coincide con la cédula, baja un nivel y lo dice", () 
   assert.ok(a.motivos.at(-1)!.includes("error de carga"));
   assert.ok(nombresCoinciden("JUAN CARLOS PEREZ LOPEZ", "PEREZ LOPEZ, JUAN CARLOS"));
   assert.ok(!nombresCoinciden("JUAN PEREZ", "JUAN GOMEZ"));
+});
+
+test("D1: un cargo político en otra entidad sube de baja a media", () => {
+  const v = filaD1().vinculos[0];
+  const otra = [{ ocid: "o", titulo: null, institucion: "MOPC", codigos: ["12.13"], fecha: "2026-03-15", monto: 9 }];
+  const intendente = { ...v, entidad: "MUNICIPALIDAD DE ITACURUBI DEL ROSARIO", codigo: "25.1", cargos: ["INTENDENTE MUNICIPAL"] };
+  const a = alertaD1(filaD1({ vinculos: [intendente], adjudicaciones: otra }))!;
+  assert.equal(a.nivel, "media");
+  assert.ok(a.motivos.some((m) => m.includes("El cargo es político (intendente municipal)")));
+  // Un asesor del intendente no es un cargo político.
+  const asesor = { ...intendente, cargos: ["ASESOR DEL INTENDENTE"] };
+  assert.equal(alertaD1(filaD1({ vinculos: [asesor], adjudicaciones: otra }))!.nivel, "baja");
+  // Si el nombre no coincide, igual baja después de subir.
+  assert.equal(alertaD1(filaD1({ vinculos: [{ ...intendente, nombre_sfp: "MARIA GOMEZ" }], razon_social_set: null, adjudicaciones: otra }))!.nivel, "baja");
+  // Los consejos universitarios no son cargos políticos.
+  const consejo = { ...intendente, entidad: "UNIVERSIDAD NACIONAL DE PILAR", cargos: ["MIEMBRO DEL CONSEJO DIRECTIVO"] };
+  assert.equal(alertaD1(filaD1({ vinculos: [consejo], adjudicaciones: otra }))!.nivel, "baja");
+  assert.ok(cargoPolitico("MIEMBRO DEL CONSEJO DIRECTIVO", "ADMINISTRACION NACIONAL DE ELECTRICIDAD"));
+  // En la propia entidad no cambia: ya es alta.
+  assert.equal(alertaD1(filaD1({ vinculos: [{ ...v, cargos: ["MINISTRO"] }] }))!.nivel, "alta");
 });
 
 test("D1 sociedades: socio de la proveedora en la nómina de la convocante → alta, una alerta por persona", () => {

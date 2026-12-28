@@ -267,7 +267,7 @@ Los proveedores con 8 rubros o más en su historial son comerciales generales: b
 |---|---|
 | alta | Figuraba en la nómina de la entidad convocante el mes de la adjudicación |
 | media | Figuró en la nómina de la convocante a 12 meses o menos de la adjudicación, pero no ese mes (entró después, salió antes, o la SFP no publicó esa nómina) |
-| baja | Ese mes figuraba en la nómina de otra entidad pública |
+| baja | Ese mes figuraba en la nómina de otra entidad pública. Sube a **media** si el cargo en esa entidad es político (`tipoPep`, el mismo criterio que D2: ministro, intendente, concejal, gobernador, legislador, miembro de directorio de un ente…), salvo los consejos de universidades nacionales |
 
 La alerta toma el nivel más alto de sus adjudicaciones y baja **un nivel** si:
 - el nombre de la SFP no coincide con el de la DNCP ni con el de la SET (puede ser un error de carga de la cédula), o
@@ -277,7 +277,7 @@ En las **sociedades** (desde el 2026-12-28), el nombre se confirma con el de la 
 - el vínculo es débil: directivo sin cargo de mando (suplente, vocal, secretario, tesorero, junta de vigilancia) o socio con menos de 10 % (`minParticipacion`). Un beneficiario final siempre cuenta como fuerte; o
 - según la Abogacía, todos sus vínculos empiezan después de la última adjudicación de ese nivel.
 
-La primera corrida dio 17 alertas: 1 alta y 16 bajas. La mayoría de las bajas son docentes de universidades nacionales cuya empresa vende a otra entidad, pero también aparecen una ministra, un intendente y un concejal. La cobertura depende de la Abogacía (unas 1.200 empresas del grafo) y de la nómina de la SFP (desde 2021-11).
+La primera corrida dio 17 alertas: 1 alta y 16 bajas. Desde que suben los cargos políticos (2026-12-28), 15 alertas de D1 pasaron de baja a media: 3 son de sociedades (una ministra, un intendente y un concejal) y 12 de personas físicas, casi todas concejales o intendentes. D1 queda en 28 altas, 81 medias y 218 bajas. El cargo sale de la nómina de toda la relación con esa entidad, no del mes exacto: el motivo lo aclara. La mayoría de las bajas son docentes de universidades nacionales cuya empresa vende a otra entidad, pero también aparecen una ministra, un intendente y un concejal. La cobertura depende de la Abogacía (unas 1.200 empresas del grafo) y de la nómina de la SFP (desde 2021-11).
 
 Si la persona figura como contratada y lo adjudicado es una consultoría o asesoría, el nivel no baja, pero el motivo advierte que puede ser el mismo servicio en las dos fuentes, o un doble pago.
 
