@@ -117,3 +117,40 @@ test("Dictamen: cruce de la fuente con la Empresa del grafo", () => {
   assert.equal(cruzarFuente(f("JUAN PEREZ"), indice), null);
   assert.equal(cruzarFuente(f("MF CONSTRUCCIONES"), indice), null);
 });
+
+// --- Otros formatos (2026-12-28: muestra de 30 convocantes) --------------------
+
+import { renglonesBbox } from "../src/etl/fuentes/ocr.js";
+
+test("Dictamen: posiciones de un PDF con texto, en la escala del OCR", () => {
+  const xhtml = `<doc><page width="600" height="900"><flow><block xMin="10" yMin="10" xMax="200" yMax="20">
+    <line xMin="10" yMin="10" xMax="200" yMax="20"><word xMin="10.0" yMin="10.0" xMax="40.0" yMax="20.0">Pintura</word><word xMin="100.0" yMin="10.0" xMax="130.0" yMax="20.0">1.500</word></line>
+    </block></flow></page><page width="600" height="900"><flow><block xMin="1" yMin="1" xMax="2" yMax="2"><line xMin="1" yMin="1" xMax="2" yMax="2"><word xMin="72.0" yMin="72.0" xMax="144.0" yMax="80.0">P&amp;G</word></line></block></flow></page></doc>`;
+  const p = renglonesBbox(xhtml);
+  assert.equal(p.length, 2);
+  assert.equal(p[0].renglones[0].texto, "Pintura 1.500");
+  assert.deepEqual(p[1].renglones[0].palabras[0], { texto: "P&G", x: 300, y: 300, ancho: 300, alto: 33, confianza: 100 });
+});
+
+test("Dictamen: planilla sin cantidad y con promedios parciales entre las fuentes y el referencial (ANDE)", () => {
+  // 4 fuentes, promedio de los oferentes, promedio de las licitaciones y el referencial (promedio de las 4).
+  const renglones = [renglon(500, [["1", 100], ["ASUNCIÓN", 160], ["HHP1", 400], ["1.189.456", 700], ["1.248.145", 900], ["920.000", 1100],
+    ["895.000", 1300], ["1.218.801", 1500], ["907.500", 1700], ["1.063.150", 1900]])];
+  const [f] = leerDictamen([{ pagina: 1, renglones }]);
+  assert.ok(Number.isNaN(f.cantidad));
+  assert.equal(f.estado, "promedio");
+  assert.equal(f.referencial, 1_063_150);
+  // Las 4 fuentes y los 2 promedios parciales también promedian el referencial: queda la ventana más larga.
+  // Ninguno es igual al referencial, que es lo que mira B10.
+  assert.deepEqual(f.fuentes.slice(0, 4), [1_189_456, 1_248_145, 920_000, 895_000]);
+  assert.ok(!f.fuentes.includes(f.referencial));
+  assert.match(f.descripcion, /ASUNCIÓN HHP1/);
+});
+
+test("Dictamen: dispersión de las fuentes (presupuestos casi idénticos de la Policía, 464541)", () => {
+  const fila = (fuentes: number[], referencial: number) => ({ pagina: 1, y: 0, grupo: null, item: null, descripcion: "", unidad: null, cantidad: 1,
+    fuentes, referencial, total: referencial, estado: "valida" as const });
+  const r = resumirDictamen([fila([1_495_000, 1_495_050, 1_495_100], 1_495_050), fila([230_000, 230_050, 230_100], 230_050), fila([40_000, 63_000, 27_000], 43_333)]);
+  assert.equal(r.dispersion, 0.00043); // mediana de 0,00007, 0,00043 y 0,83
+  assert.deepEqual(r.referencialIgualAFuente, [0, 2, 0]);
+});

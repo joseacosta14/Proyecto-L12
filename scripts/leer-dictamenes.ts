@@ -59,6 +59,8 @@ async function presupuestos(dir: string): Promise<Map<string, { montos: Set<numb
   const out = new Map<string, { montos: Set<number>; rucs: Set<string> }>();
   for (const f of await readdir(dir)) {
     if (!/presupuesto/i.test(f) || /^solicitud/i.test(f) || !/\.(ocr\.)?txt$/.test(f)) continue;
+    // Un cuadro comparativo o la propia planilla traen los precios de todas las fuentes: no son el presupuesto de una.
+    if (/cuadro|comparativ|planilla|dictamen|antecedentes|metodolog/i.test(f)) continue;
     const nombre = f.replace(/\.(ocr\.)?txt$/, "");
     const p = out.get(nombre) ?? { montos: new Set<number>(), rucs: new Set<string>() };
     const texto = await readFile(join(dir, f), "utf8");
@@ -125,6 +127,9 @@ async function main() {
         const f = fuenteDeColumna(usables.filter((x) => x.fuentes.length === r.columnas), c, presup);
         return f && { ...f, nombre_fuente: nombreDePresupuesto(f.nombre), rucs_solicitud: await rucsDeSolicitudes(dirname(json), f.nombre) };
       }));
+      // Un mismo archivo no puede ser el presupuesto de dos columnas: si pasa, no se sabe cuál es cuál.
+      const repetidos = new Set(fuentes.flatMap((f, k) => (f && fuentes.some((g, j) => j !== k && g?.nombre === f.nombre) ? [f.nombre] : [])));
+      for (const [k, f] of fuentes.entries()) if (f && repetidos.has(f.nombre)) fuentes[k] = null;
       const id_llamado = idLlamadoDeRuta(json);
       await writeFile(`${base}.dictamen.json`, JSON.stringify({ pdf: doc.pdf, sha256: doc.sha256, id_llamado, resumen: r, fuentes, filas }, null, 1));
 

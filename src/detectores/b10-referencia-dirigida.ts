@@ -33,6 +33,8 @@ import type { Alerta, Detector, Nivel } from "./tipos.js";
 import { ADJUDICACION_CANCELADA, bajarNivel, fmtGs } from "./umbrales.js";
 
 export interface ParametrosB10 {
+  /** Por debajo de esta dispersión de las fuentes, el motivo dice que son casi idénticas. */
+  maxDispersionIdenticas: number;
   minFilas: number;
   minFilasPlenas: number;
   minProporcion: number;
@@ -40,7 +42,7 @@ export interface ParametrosB10 {
   minItemsFactor: number;
 }
 
-export const PARAMETROS_B10: ParametrosB10 = { minFilas: 5, minFilasPlenas: 10, minProporcion: 0.6, minGanadasConvocante: 1, minItemsFactor: 3 };
+export const PARAMETROS_B10: ParametrosB10 = { maxDispersionIdenticas: 0.01, minFilas: 5, minFilasPlenas: 10, minProporcion: 0.6, minGanadasConvocante: 1, minItemsFactor: 3 };
 
 export interface PresupuestoB10 {
   columna: number;
@@ -85,6 +87,8 @@ export interface FilaB10 {
     validas: number;
     igual: number[];
     simetricas: number[];
+    /** Mediana de (fuente más cara − más barata) / referencial; null si no se calculó. */
+    dispersion?: number | null;
     nombres_fuente: string[];
     cantidades: number[];
     referenciales: number[];
@@ -128,7 +132,7 @@ CALL (l) {
 RETURN elementId(l) AS elementId, l.ocid AS ocid, coalesce(l.id_llamado, d.id_llamado) AS id_llamado, l.titulo AS titulo,
        toString(l.fecha_publicacion) AS fecha_publicacion, l.monto_estimado AS monto_estimado, l.numero_oferentes AS numero_oferentes,
        inst.id_dncp AS institucion_id, inst.nombre AS institucion,
-       {archivo: d.archivo, sha256: d.sha256, filas: d.filas, validas: d.validas, igual: d.igual, simetricas: d.simetricas,
+       {archivo: d.archivo, sha256: d.sha256, filas: d.filas, validas: d.validas, igual: d.igual, simetricas: d.simetricas, dispersion: d.dispersion,
         nombres_fuente: d.nombres_fuente, cantidades: d.cantidades, referenciales: d.referenciales} AS dictamen,
        presupuestos, ganadores, items, d.fuente AS fuente
 `;
@@ -200,6 +204,9 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
       `con el promedio comprobado (${pct(igual, d.validas)}): el "promedio" no promedia nada.`,
   ];
   if (sim) motivos.push(`En ${sim} de esas filas las otras fuentes quedan a la misma distancia por arriba y por abajo de ese precio.`);
+  if (d.dispersion != null && d.dispersion < p.maxDispersionIdenticas) {
+    motivos.push(`Las fuentes son casi idénticas: en la fila típica la más cara y la más barata difieren en ${(100 * d.dispersion).toLocaleString("es-PY", { maximumFractionDigits: 3 })} % del referencial. Presupuestos de empresas que compiten no suelen coincidir así.`);
+  }
   motivos.push(...agravantes);
   if (otras.length) {
     motivos.push(`Las otras fuentes con empresa en el grafo: ${otras.map((x) => nombreEmpresa(x) +
@@ -226,7 +233,7 @@ export function alertaB10(f: FilaB10, p: ParametrosB10 = PARAMETROS_B10): Alerta
     evidencia: {
       licitacion, presupuestos, ganadores,
       dictamen: { archivo: dictamen.archivo, sha256: dictamen.sha256, filas: dictamen.filas, validas: dictamen.validas,
-        igual: dictamen.igual, simetricas: dictamen.simetricas, nombres_fuente: dictamen.nombres_fuente },
+        igual: dictamen.igual, simetricas: dictamen.simetricas, dispersion: dictamen.dispersion ?? null, nombres_fuente: dictamen.nombres_fuente },
       columna: c + 1, filas_igual: igual, proporcion: Math.round((1000 * igual) / d.validas) / 1000,
       factor_adjudicado: factor,
     },

@@ -73,7 +73,7 @@ async function main() {
       await driver.executeQuery(
         `MERGE (d:DictamenCosto {sha256: $sha256})
          SET d.archivo = $archivo, d.pdf = $pdf, d.id_llamado = $id_llamado, d.filas = $filas, d.validas = $validas,
-             d.columnas = $columnas, d.igual = $igual, d.simetricas = $simetricas, d.nombres_fuente = $nombres,
+             d.columnas = $columnas, d.igual = $igual, d.dispersion = $dispersion, d.simetricas = $simetricas, d.nombres_fuente = $nombres,
              d.cantidades = $cantidades, d.referenciales = $referenciales, d.descripciones = $descripciones,
              d.fuente = $fuente, d.fecha_carga = datetime()
          WITH d
@@ -90,7 +90,7 @@ async function main() {
              u.parte = p.parte, u.filas_igual = p.filas_igual, u.simetricas = p.simetricas`,
         {
           sha256: d.sha256, archivo: ruta, pdf: d.pdf, id_llamado: d.id_llamado, filas: r.filas, validas: r.validas,
-          columnas: r.columnas, igual: r.referencialIgualAFuente, simetricas: r.simetricas,
+          columnas: r.columnas, igual: r.referencialIgualAFuente, dispersion: r.dispersion ?? null, simetricas: r.simetricas,
           nombres: Array.from({ length: r.columnas ?? 0 }, (_, c) => d.fuentes[c]?.nombre_fuente ?? d.fuentes[c]?.nombre ?? null).map((n) => n ?? ""),
           cantidades: usables.map((f) => (Number.isFinite(f.cantidad) ? f.cantidad : 0)), // 0: planilla sin cantidad
           referenciales: usables.map((f) => f.referencial),

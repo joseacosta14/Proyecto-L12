@@ -254,6 +254,12 @@ export interface ResumenDictamen {
   referencialIgualAFuente: number[];
   /** Filas válidas en que las demás fuentes quedan simétricas alrededor de una (su suma es el doble). */
   simetricas: number[];
+  /**
+   * Mediana, entre las filas válidas, de la distancia entre la fuente más cara y la más barata sobre el
+   * referencial. Presupuestos de empresas que compiten de verdad difieren en decenas por ciento; en la
+   * 464541 de la Policía difieren en 50 Gs por ítem (0,003 %).
+   */
+  dispersion: number | null;
 }
 
 /**
@@ -276,7 +282,10 @@ export function resumirDictamen(filas: FilaDictamen[]): ResumenDictamen {
       if (otras.length >= 2 && otras.every((o) => o !== x) && Math.abs(otras.reduce((s, o) => s + o, 0) - x * otras.length) <= 1) sim[i]++;
     });
   }
-  return { filas: filas.length, validas: validas.length, columnas, referencialIgualAFuente: igual, simetricas: sim };
+  const rangos = validas.filter((f) => f.referencial > 0 && f.fuentes.length >= 2)
+    .map((f) => (Math.max(...f.fuentes) - Math.min(...f.fuentes)) / f.referencial).sort((a, b) => a - b);
+  const dispersion = rangos.length ? Math.round(1e5 * rangos[Math.floor(rangos.length / 2)]) / 1e5 : null;
+  return { filas: filas.length, validas: validas.length, columnas, referencialIgualAFuente: igual, simetricas: sim, dispersion };
 }
 
 /**
