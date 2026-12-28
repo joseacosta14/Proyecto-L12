@@ -41,6 +41,7 @@ El puntaje se calcula al final de `npm run detect` (o con `npm run riesgo`) y qu
 | B10 Referencia dirigida | 15 | | | Provisional (2026-12-28): sale de un solo caso (Nueva Toledo y San Joaquín). Pesa como B8: es una señal de precio, más directa que B4 porque mira cada ítem del dictamen |
 | D6 Contacto de la convocante | 20 | | sí | Provisional (2026-12-28): sale de un solo caso (Iruña). Vínculo directo entre proveedor y convocante, como A1 entre competidores; pesa menos que A1 porque puede ser un error de carga |
 | B11 Ampliación antes de ejecutar | 15 | | | Provisional (2026-12-28): sale de un solo caso (Metrobús). Pesa como B8 y B10: es muy rara (6 alertas en 15 años) y mira el contrato mismo |
+| B12 Precio fijado por los oferentes | 10 | | | Provisional (2026-12-28): sale del grupo Jure y de Iruña. Pesa menos que B10: pedir presupuestos a potenciales oferentes es legal, y en rubros chicos los que cotizan son los que compiten |
 | A2 Oferente único recurrente | 10 | dominio | sí | En municipios chicos, a menudo no hay más oferentes |
 | C1 Proveedor nuevo | 10 | nuevo | sí | Sin fecha de constitución no hay nivel alto |
 | A7 Oferente único en llamado grande | 10 | dominio | | Provisional (2026-12-28): sale de un solo caso (Metrobús). Pesa como A2; un llamado muy grande sin competencia puede ser un mercado de pocas empresas capaces |
@@ -175,6 +176,10 @@ Contra las sancionadas, A7 sale ×0,4 y C5 ×0,2. El AUC general no cambia (0,54
 ### B11, ampliación antes de ejecutar (2026-12-28)
 
 Entra B11 con 15 puntos, provisional y sin repartir. Hay 6 alertas. El Metrobús (291192) pasa de 12,4 a **27,4 puntos** (B11 + A7 + B5): queda en el puesto **37 de 12.033** en 2015 y en el 450 del total. Antes estaba en el 385.
+
+### B12, precio fijado por los oferentes (2026-12-28)
+
+Entra B12 con 10 puntos, provisional y sin repartir. Hay 40 alertas, 34 altas. Los llamados de TSV con Blue Ocean pasan de 6,4–7,6 puntos (solo A4) a **16,4–17,6** (B12 + A4): puestos 146 a 233 entre las licitaciones con puntaje de su año (unas 3.300–3.700). La señal sale en **2020-09** (377664), dos años y medio antes que la regla por par de A4. Las de Iruña quedan entre 10 y 26,8 puntos.
 
 ## Reporte por licitación
 

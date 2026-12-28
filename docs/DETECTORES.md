@@ -231,6 +231,28 @@ Si varias empresas de la misma licitación cumplen la regla, queda una sola aler
 
 **Límites:** el pago puede estar cargado con el código de contratación de otro llamado del mismo proveedor. PETROPAR compra combustible con precio de fórmula internacional, y el monto del contrato es una estimación (G. 35.460 millones de exceso en la gasolina de Trafigura, 374101). Hay que ver los contratos, adendas y órdenes de pago.
 
+## B12 · Precio fijado por los oferentes
+
+**Sujeto:** la licitación; involucra a los oferentes que dieron precio y al ganador. **Patrón:** la convocante arma el precio referencial con presupuestos de potenciales oferentes (lo permite la Res. DNCP 1890/2020). Si los que dieron el precio son después la mayoría de los que compiten, el techo lo fijaron ellos: si coordinan, el referencial ya trae el sobreprecio y el presupuesto del que pierde sirve de cobertura.
+
+Necesita el texto de los documentos de estimación (OCR o capa propia del PDF) y `npm run ingest:estimaciones`, que crea `(:Empresa)-[:COTIZO_REFERENCIA {via, como, archivos}]->(:Licitacion)`. Un documento es de estimación si su encabezado (2.500 caracteres) habla de precio referencial o de estimación de costos y su título (700 caracteres) no es el de un informe de evaluación, un acta de apertura o un dictamen de adjudicación. En él se buscan **solo los oferentes del llamado**:
+- por el número de RUC (sin el DV, con o sin puntos);
+- por el nombre sin la forma jurídica, comparado sin espacios ni signos ("BLUEOCEAN" cruza con Blue Ocean Company S.A.), o sin la cola genérica (COMPANY, DEL PARAGUAY…): las siglas de 3 a 5 letras ("TSV") se buscan como palabra entera;
+- los nombres de una sola palabra, solo seguidos de la forma jurídica ("VIGILANCIA S.A."), porque pueden ser palabras comunes;
+- por un **contrato anterior** que el documento cita como antecedente ("Contrato anterior ID 406.952"): su ganador, si oferta en este llamado, también puso el precio.
+
+| Nivel | Regla |
+|---|---|
+| alta | Además, un mismo par de esas empresas lo hace en 3 llamados o más |
+| media | 2 o más oferentes, y al menos la mitad de los oferentes, aparecen como fuente del precio |
+
+**Primera corrida (2026-12-28):** 1.078 documentos con número de llamado, 396 de estimación en 140 llamados. **40 alertas, 34 altas.** Son dos pares:
+- **TSV del Paraguay y Blue Ocean Company** (grupo Jure): 6 alertas altas en Presidencia, Interior y Conatel, de 2020-09 (377664) a 2023-02 (423642). TSV gana todas. En 406952 y 423642 la tercera fuente es un contrato anterior de TSV.
+- **JAB Constructora (Adalberto Caballero) y AR Construcciones (Antonio Ruiz)** en Iruña: 28 alertas altas, 2022–2026. Se turnan para ganar (ver A3 y D6).
+- 6 medias sueltas: Contraloría 442566 (Renfe y Grupo Sertec), Itapúa Poty 457430, CSJ 463627, MSPBS 402133 (Tapiti y Protec Max) y dos de Iruña con otro socio.
+
+**Límites:** los nombres salen del OCR y se cruzan por texto: el motivo lo dice cuando es por nombre. Que el documento nombre a la empresa no garantiza que respondió (Conatel pidió a cuatro y respondieron tres). Las empresas que cambiaron de nombre no cruzan por nombre (Paraguay Security figura en el OCDS como DOBRESTEC). Solo cubre los llamados con documentos bajados: hoy, los casos y la muestra de 30 convocantes.
+
 ## B11 · Ampliación antes de ejecutar
 
 **Sujeto:** la licitación. **Agregado el 2026-12-28**, después de la prueba retrospectiva del Metrobús.

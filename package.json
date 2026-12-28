@@ -16,6 +16,7 @@
     "ingest:abogacia": "tsx scripts/ingest-abogacia.ts",
     "ingest:listas": "tsx scripts/ingest-listas.ts",
     "ingest:dictamenes": "tsx scripts/ingest-dictamenes.ts",
+    "ingest:estimaciones": "tsx scripts/ingest-estimaciones.ts",
     "detect": "tsx scripts/detectar.ts",
     "riesgo": "tsx scripts/riesgo.ts",
     "calibrar": "tsx scripts/calibrar.ts",

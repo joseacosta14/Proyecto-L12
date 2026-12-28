@@ -51,6 +51,7 @@ export const PESOS: Record<string, PesoDetector> = {
   B9: { puntos: 12, familia: "B" }, // provisional, como B4: sin casos para calibrar
   B10: { puntos: 15, familia: "B" }, // provisional: sale de un solo caso (Nueva Toledo y San Joaquín)
   B11: { puntos: 15, familia: "B" }, // provisional (2026-12-28): sale de un solo caso (Metrobús)
+  B12: { puntos: 10, familia: "B" }, // provisional (2026-12-28): sale del grupo Jure e Iruña
   C1: { puntos: 10, familia: "C", grupo: "nuevo", diluye: true },
   C2: { puntos: 6, familia: "C", grupo: "dominio", diluye: true },
   C3: { puntos: 30, familia: "C" },
