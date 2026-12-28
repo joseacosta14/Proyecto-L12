@@ -136,3 +136,12 @@ La Contraloría también publica las declaraciones juradas de **bienes y rentas*
 
 - autoridades electas y sus períodos, para completar la lista de PEP con quienes no presentaron la DJCI;
 - aportes a campañas y partidos (rendición de cuentas de la financiación política), para D3.
+
+## DNCP: vigilancia de procesos
+
+`npm run vigilar -- [data/casos/vigilancia.json]` compara la API v3 con la corrida anterior y avisa si hay procesos nuevos o con movimiento. Hay dos tipos de seguimiento:
+
+- `busquedas`: filtros de `search/processes`. Funcionan `tender.tenderers.id=PY-RUC-<ruc>`, `awards.suppliers.id=PY-RUC-<ruc>` y `tender.procuringEntity.name=<texto>`. Se lee la primera página de 50 resultados, que la API ordena del movimiento más reciente al más viejo.
+- `procesos`: registros completos por ocid. Se comparan las adjudicaciones, los contratos, las enmiendas y los pagos publicados.
+
+La configuración y el estado van en `data/casos/` (fuera de git), y los informes en `data/casos/vigilancia/`. Si la API falla, la corrida no actualiza el estado de lo que no pudo leer. El formato completo está al inicio de `scripts/vigilar-dncp.ts`.

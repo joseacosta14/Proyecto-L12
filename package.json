@@ -25,7 +25,8 @@
     "ingest:djci": "tsx scripts/ingest-djci.ts",
     "ingest:aml": "tsx scripts/ingest-aml.ts",
     "aml:generar": "tsx scripts/aml-generar.ts",
-    "aml:evaluar": "tsx scripts/aml-evaluar.ts"
+    "aml:evaluar": "tsx scripts/aml-evaluar.ts",
+    "vigilar": "tsx scripts/vigilar-dncp.ts"
   },
   "engines": {
     "node": ">=20"
