@@ -12,6 +12,7 @@ const COLORES = {
   Direccion: "#8a6d3b",
   EntidadPublica: "#5b6b7f",
   Sancion: "#c62828",
+  ListaInternacional: "#8e1b1b",
   DeclaracionJurada: "#00838f",
   Cliente: "#2e8b57",
   Cuenta: "#4a6fa5",
@@ -19,13 +20,13 @@ const COLORES = {
 const NOMBRES = {
   Licitacion: "Licitación", Empresa: "Empresa", Institucion: "Institución",
   Persona: "Persona", Contacto: "Contacto", Direccion: "Dirección",
-  EntidadPublica: "Entidad (SFP)", Sancion: "Sanción", DeclaracionJurada: "Declaración jurada",
+  EntidadPublica: "Entidad (SFP)", Sancion: "Sanción", ListaInternacional: "Lista internacional", DeclaracionJurada: "Declaración jurada",
   Cliente: "Cliente", Cuenta: "Cuenta",
 };
 const ARISTAS = {
-  OFERTO_EN: "ofertó", GANO: "ganó", CONVOCA: "convoca", COMPARTE_CONTACTO: "usa",
-  UBICADA_EN: "ubicada en", ES_TITULAR_DE: "titular de",
-  TRABAJA_EN: "en nómina de", PERTENECE_A: "es", SANCIONADA: "sancionada",
+  OFERTO_EN: "ofertó", GANO: "ganó", PRESUPUESTO: "presupuestó", CONVOCA: "convoca", COMPARTE_CONTACTO: "usa",
+  UBICADA_EN: "ubicada en", ES_TITULAR_DE: "titular de", CORREO_REGISTRO: "registró el correo",
+  TRABAJA_EN: "en nómina de", PERTENECE_A: "es", SANCIONADA: "sancionada", EN_LISTA: "figura en",
   PRESENTO: "presentó", DECLARA_VINCULO: "declara vínculo", DECLARA_CARGO: "declara cargo", DECLARA_COMITE: "en comité de",
   TITULAR_DE: "titular de", TRANSFIERE: "transfirió", DEPOSITA_EFECTIVO: "depositó efectivo",
   TIENE_CONTACTO: "usa", RESIDE_EN: "reside en", ES_EMPRESA: "es la empresa", ES_PERSONA: "es la persona",
@@ -37,7 +38,7 @@ const VISOR = {
     titulo: "Señales de riesgo en contrataciones públicas",
     pagina: "Motor de grafos · Señales de riesgo en contrataciones (DNCP)",
     tipos: ["Licitacion", "Empresa", "Institucion", "Persona", "Contacto", "Direccion", "EntidadPublica", "Sancion", "DeclaracionJurada"],
-    aristas: "— ganó (verde) · — ofertó (gris) · - - comparte (naranja) · borde rojo: empresa señalada",
+    aristas: "— ganó (verde) · — ofertó (gris) · - - comparte (naranja) · - - presupuestó (violeta) · borde rojo: empresa señalada",
     buscar: "Buscar empresa, institución, RUC u OCID",
     filtro: "Texto del título o RUC",
     familias: { A: "competencia", B: "proceso y precio", C: "proveedor", D: "conflicto de interés" },
@@ -59,6 +60,19 @@ const VISOR = {
       [null, "El puntaje de un cliente suma las señales que lo afectan, con un peso por detector y por nivel, igual que en la DNCP. Ordena qué clientes revisar primero."],
       [null, "Los movimientos entre dos cuentas se dibujan en una sola arista, con la cantidad y el monto total. Doble clic en una cuenta para ver sus contrapartes."],
       ["Datos sintéticos", "Si la fuente dice «datos sintéticos», los clientes y movimientos son ficticios, generados con tipologías plantadas para probar los detectores (npm run aml:generar). No describen a ninguna persona ni empresa real."],
+    ],
+  },
+  societario: {
+    titulo: "Rasgos de empresa de fachada en proveedores del Estado",
+    pagina: "Motor de grafos · Empresas de fachada (datos públicos)",
+    tipos: ["Empresa", "Persona", "Contacto", "Licitacion", "Institucion"],
+    aristas: "— ganó (verde) · — ofertó (gris) · titular de · registró el correo · borde rojo: empresa señalada",
+    buscar: "Buscar empresa, persona o RUC",
+    filtro: "Texto del título o RUC",
+    intro: [
+      ["Cómo leer las alertas", "Son empresas y personas reales. Una alerta es una señal de riesgo, no una acusación: dice que lo declarado en el registro público no explica lo que la empresa gana, y puede haber una razón legítima."],
+      [null, "Estos datos no muestran movimientos de dinero: no permiten afirmar que hubo lavado. Un rasgo solo queda en nivel bajo; el nivel sube cuando coinciden rasgos independientes."],
+      [null, "Fuentes: registro de la Abogacía del Tesoro (casi todo presentado entre 2017 y 2020) y DNCP. Que una empresa no aparezca no prueba nada: la cobertura es parcial."],
     ],
   },
 };
@@ -183,10 +197,12 @@ const cy = cytoscape({
       selector: "edge[tipo = 'COMPARTE_CONTACTO'], edge[tipo = 'UBICADA_EN'], edge[tipo = 'ES_TITULAR_DE']",
       style: { "line-color": "#d97706", "target-arrow-color": "#d97706", "line-style": "dashed", width: 2 },
     },
+    { selector: "edge[tipo = 'PRESUPUESTO']", style: { "line-color": "#7c4dbe", "target-arrow-color": "#7c4dbe", "line-style": "dashed", width: 2.5 } },
     { selector: "edge[tipo = 'TRABAJA_EN']", style: { "line-color": "#d0477f", "target-arrow-color": "#d0477f", width: 2.5 } },
     { selector: "edge[tipo = 'PERTENECE_A']", style: { "line-color": "#5b6b7f", "target-arrow-color": "#5b6b7f", "line-style": "dotted", width: 2 } },
     { selector: "edge[tipo = 'SANCIONADA']", style: { "line-color": "#c62828", "target-arrow-color": "#c62828", width: 2.5 } },
     { selector: "node[tipo = 'EntidadPublica']", style: { shape: "round-rectangle", width: 26, height: 26 } },
+    { selector: "node[tipo = 'ListaInternacional']", style: { shape: "octagon", width: 26, height: 26 } },
     { selector: "node[tipo = 'Sancion']", style: { shape: "octagon", width: 24, height: 24 } },
     { selector: "node[tipo = 'DeclaracionJurada']", style: { shape: "tag", width: 22, height: 22 } },
     { selector: "node[tipo = 'Cuenta']", style: { shape: "round-rectangle", width: 24, height: 16 } },
@@ -470,6 +486,12 @@ function evidenciaLegible(a) {
       ...items,
     ];
   }
+  if (a.detector === "S4" && Array.isArray(ev.empresas)) {
+    return [
+      el("h3", {}, "Sociedades de la red con adjudicaciones"),
+      el("ul", {}, ev.empresas.map((e) => el("li", {}, `${e.razon_social ?? e.ruc} · adjudicado ${fmtGs(e.adjudicado)}`))),
+    ];
+  }
   if (a.detector === "A5" && Array.isArray(ev.empresas)) {
     const inter = (e) => e.centralidad ? ` · intermediación en co-ofertas: percentil ${Math.round(e.centralidad.pct_intermediacion * 100)}` : "";
     return [
@@ -696,7 +718,7 @@ async function cargarRanking() {
   }
 }
 
-/** Ranking genérico de los dominios que no son la DNCP (por ahora, clientes de AML). */
+/** Ranking genérico de los dominios que no son la DNCP (clientes de AML, empresas del societario). */
 async function cargarRankingUnidades() {
   const d = dominios[dom];
   const qs = new URLSearchParams({ limite: POR_PAGINA, desde: ranking.desde });
@@ -763,8 +785,10 @@ function detalleUnidad(u, alertas = {}) {
   const p = u.props;
   const sintetico = /sint[ée]tico/i.test(String(p.fuente ?? ""));
   return [
-    el("h2", {}, el("span", { class: "puntos" }, u.puntaje), p.nombre ?? u.clave),
-    el("p", { class: "aviso" }, "Señal de riesgo, no una acusación: el puntaje ordena qué revisar primero y no reemplaza el análisis del oficial de cumplimiento."),
+    el("h2", {}, el("span", { class: "puntos" }, u.puntaje), p.nombre ?? p.razon_social ?? u.clave),
+    el("p", { class: "aviso" }, dom === "aml"
+      ? "Señal de riesgo, no una acusación: el puntaje ordena qué revisar primero y no reemplaza el análisis del oficial de cumplimiento."
+      : "Señal de riesgo, no una acusación: el puntaje ordena qué revisar primero. Verifique cada dato en la fuente."),
     sintetico ? el("p", { class: "aviso" }, "Datos sintéticos: este cliente y sus movimientos son ficticios.") : null,
     el("p", {}, u.puntaje > 0
       ? `Puesto ${fmtNum(u.posicion)} de ${fmtNum(u.total_con_puntaje)}. Señales de ${plural(u.familias.length, "familia", "familias")}: ${u.familias.map((f) => `${f} (${familia(f).toLowerCase()})`).join(", ")}.`
@@ -777,16 +801,16 @@ function detalleUnidad(u, alertas = {}) {
         return tarjetaHallazgo(x, {}, {
           ids: (subgrafo?.nodos ?? []).map((n) => n.id),
           quienes: (alerta?.involucrados ?? []).map((c) => ({ nombre: c.nombre ?? c.clave, abrir: () => verUnidad(c.clave) })),
-          plural: "clientes",
+          plural: d.unidad.plural,
         });
       }))
       : el("p", {}, "Sin alertas."),
     u.desglose.some((x) => alertas[x.alerta]?.subgrafo)
-      ? el("p", {}, el("small", {}, "Clic en una señal para resaltar en el grafo las cuentas y clientes del patrón; otro clic vuelve a mostrar todo."))
+      ? el("p", {}, el("small", {}, "Clic en una señal para resaltar en el grafo los nodos del patrón; otro clic vuelve a mostrar todo."))
       : null,
     el("h3", {}, NOMBRES[d.unidad.etiqueta] ?? d.unidad.etiqueta),
     camposNodo(d.unidad.etiqueta, p),
-    el("p", {}, el("small", {}, `Calculado ${fmtFecha(u.calculado)}. Fuente: ${p.fuente ?? "—"}. Pesos y método: docs/AML.md.`)),
+    el("p", {}, el("small", {}, `Calculado ${fmtFecha(u.calculado)}. Fuente: ${p.fuente ?? "—"}. Pesos y método: docs/${dom === "aml" ? "AML" : "SOCIETARIO"}.md.`)),
   ];
 }
 
@@ -1018,6 +1042,7 @@ const CAMPOS = {
   DeclaracionJurada: [["tipo", "Tipo"], ["motivo", "Motivo"], ["fecha_presentacion", "Presentada"], ["cargos_pep", "Cargos de PEP", (v) => v.join("; ")]],
   EntidadPublica: [["nombre_sfp", "Nombre (SFP)"], ["codigo", "Código PGN"], ["nivel_nombre", "Nivel"], ["meses_sfp", "Meses con nómina", (v) => `${v.length} (${v[0]} a ${v[v.length - 1]})`]],
   Sancion: [["tipo_original", "Tipo"], ["desde", "Desde"], ["hasta", "Hasta"], ["resolucion", "Resolución"], ["motivo", "Motivo"], ["razon_social", "Proveedor"]],
+  ListaInternacional: [["lista", "Lista"], ["nombre", "Nombre en la lista"], ["sancion", "Medida"], ["desde", "Desde"], ["hasta", "Hasta"], ["fuente", "Fuente"]],
   Contacto: [["tipo", "Tipo"], ["valor", "Valor"]],
   Direccion: [["texto_original", "Dirección"], ["ciudad", "Ciudad"], ["departamento", "Departamento"]],
   Cliente: [["nombre", "Nombre"], ["id", "Id"], ["tipo", "Tipo", (v) => (v === "juridica" ? "persona jurídica" : "persona física")], ["ruc", "RUC"],
@@ -1043,6 +1068,9 @@ async function verNodo(id) {
         : null,
       n.tipo === "Cliente" && n.props.riesgo_puntaje > 0
         ? el("button", { class: "boton", type: "button", onclick: () => irADominio("aml", () => verUnidad(n.props.id)) }, `Ver puntaje de riesgo (${n.props.riesgo_puntaje} puntos)`)
+        : null,
+      n.tipo === "Empresa" && n.props.riesgo_puntaje > 0
+        ? el("button", { class: "boton", type: "button", onclick: () => irADominio("societario", () => verUnidad(n.props.ruc)) }, `Ver rasgos de fachada (${n.props.riesgo_puntaje} puntos)`)
         : null,
       el("h3", {}, `Alertas (${n.alertas.length})`),
       n.alertas.length

@@ -37,6 +37,7 @@ El puntaje se calcula al final de `npm run detect` (o con `npm run riesgo`) y qu
 | B8 Precio unitario sobre la mediana | 15 | | | Compara contra lo que pagaron otras instituciones por el mismo código, solo en bienes de precio homogéneo. Suma aparte de B4: coinciden en 7 licitaciones (Fase 11) |
 | B4 Sobre lo estimado | 12 | | | Muchas son estimados mal cargados |
 | B9 Pagado sobre lo contratado | 12 | | | Provisional (2026-12-28), igual que B4: no hay casos para calibrar. Puede ser una ampliación sin cargar o un pago imputado a otro llamado |
+| B10 Referencia dirigida | 15 | | | Provisional (2026-12-28): sale de un solo caso (Nueva Toledo y San Joaquín). Pesa como B8: es una señal de precio, más directa que B4 porque mira cada ítem del dictamen |
 | D6 Contacto de la convocante | 20 | | sí | Provisional (2026-12-28): sale de un solo caso (Iruña). Vínculo directo entre proveedor y convocante, como A1 entre competidores; pesa menos que A1 porque puede ser un error de carga |
 | A2 Oferente único recurrente | 10 | dominio | sí | En municipios chicos, a menudo no hay más oferentes |
 | C1 Proveedor nuevo | 10 | | sí | Sin fecha de constitución no hay nivel alto |
@@ -150,6 +151,10 @@ Los pesos no cambian. Detalle en `data/casos/grupo-jure/prueba-retrospectiva.md`
 ### D6, contacto de la convocante (2026-12-28)
 
 Entra D6 con 20 puntos, provisional y repartido (`diluye`): sale de un solo caso, Iruña. Afecta 293 licitaciones; la mediana de su puntaje es 12 y el máximo 45. Solo una de las 100 primeras tiene D6: no cambia el ranking alto. Las licitaciones de Wochner en Iruña pasan de 0 a entre 9,5 y 15,8 puntos.
+
+### B10, referencia dirigida (2026-12-28)
+
+Entra B10 con 15 puntos, provisional y sin repartir (cada alerta es una sola licitación). Con los 11 dictámenes cargados hay 7 alertas: las licitaciones pasan de unos 5 puntos (solo A2) a 20,5 (B10 + A2) y a 35,1 con D1 (461292 y 473346, puesto 137 de 67.338). El control, la 468362, sigue en 5,5.
 
 ## Reporte por licitación
 

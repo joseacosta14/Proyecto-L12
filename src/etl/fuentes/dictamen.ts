@@ -8,6 +8,7 @@
  * aritmética: el promedio de las fuentes debe dar el referencial y la cantidad por el
  * referencial debe dar el total. Solo las filas "valida" sirven como evidencia.
  */
+import { normalizeName } from "../normalize.js";
 import { filasPorAltura, montoGs, type Palabra, type Renglon } from "./ocr.js";
 
 export type EstadoFila =
@@ -243,4 +244,116 @@ export function resumirDictamen(filas: FilaDictamen[]): ResumenDictamen {
     });
   }
   return { filas: filas.length, validas: validas.length, columnas, referencialIgualAFuente: igual, simetricas: sim };
+}
+
+/**
+ * RUC que aparecen en el texto de un presupuesto o de una solicitud: "R.U.C: 5111973-0",
+ * "RUC N° 5.111.973-0", "RUC N* 4066000-1" (el OCR lee mal el °), "RUC: 4086000 - 1". Normalizados
+ * como en el OCDS (sin puntos, con guion). El dígito verificador puede venir mal (del OCR o del
+ * propio documento): para cruzar con el grafo conviene usar solo el número.
+ */
+export function rucsEnTexto(texto: string): string[] {
+  const out = new Set<string>();
+  for (const m of texto.matchAll(/\bR\.?\s*U\.?\s*C\b[.:;,]?\s*(?:N[^\s\d]{0,3}\s*)?[.:;,]?\s*(\d{1,3}(?:\.\d{3}){1,2}|\d{5,9})\s*[-–]\s*(\d)\b/gi)) {
+    out.add(`${m[1].replace(/\./g, "").replace(/^0+/, "")}-${m[2]}`);
+  }
+  return [...out];
+}
+
+/**
+ * Número de llamado al que pertenece un dictamen, por la carpeta en que está guardado:
+ * "…/x_461292/DICTAMEN….json" o "…/461292/…". Null si la ruta no lo dice.
+ */
+export function idLlamadoDeRuta(ruta: string): string | null {
+  const partes = ruta.split(/[\\/]/).slice(0, -1).reverse();
+  for (const p of partes) {
+    const m = /^(?:x_)?(\d{6})$/.exec(p);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/**
+ * Nombre del oferente a partir del nombre del archivo de su presupuesto:
+ * "PRESUPUESTO DE LA EMPRESA CSE CONSTRUCCIONES" → "CSE CONSTRUCCIONES",
+ * "PRESUPUESTO Y SOLICITUD DE PRESUPUESTO MF CONSTRUCCIONES" → "MF CONSTRUCCIONES".
+ */
+export function nombreDePresupuesto(archivo: string): string {
+  return archivo
+    .replace(/\.(ocr\.)?(txt|json|pdf)$/i, "")
+    .replace(/\b(y\s+)?(solicitud\s+de\s+)?presupuesto\b/gi, " ")
+    .replace(/^\s*(de\s+)?(la\s+)?(empresa\s+)?(del?\s+)?/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Lo que el cruce necesita de cada `Empresa` del grafo. */
+export interface EmpresaParaCruce {
+  ruc: string;
+  razon_social: string | null;
+}
+
+export interface CruceFuente {
+  ruc: string;
+  /** "ruc": por el RUC del presupuesto o de la solicitud; "nombre": por el nombre, exacto y único (más débil). */
+  cruce: "ruc" | "nombre";
+  /** El RUC del documento, si su dígito verificador no es el del grafo (error del OCR o del documento). */
+  ruc_documento?: string;
+}
+
+/** Nombres con que se puede reconocer a una empresa: la razón social y el nombre de fantasía. */
+function nombresDeEmpresa(razon: string | null): string[] {
+  if (!razon) return [];
+  const [propio, fantasia] = razon.split(/\bnombre\s+fantas[ií]a\s*:/i);
+  return [propio, fantasia].map((n) => normalizeName(n)).filter(Boolean);
+}
+
+/** Índice del grafo para cruzar: por número de RUC (sin DV) y por nombre normalizado. */
+export function indiceEmpresas(empresas: EmpresaParaCruce[]) {
+  const porNumero = new Map<string, string[]>();
+  const porNombre = new Map<string, Set<string>>();
+  for (const e of empresas) {
+    const n = /^(\d+)-\d$/.exec(e.ruc)?.[1];
+    if (n) porNumero.set(n, [...(porNumero.get(n) ?? []), e.ruc]);
+    for (const nombre of nombresDeEmpresa(e.razon_social)) {
+      const s = porNombre.get(nombre) ?? new Set<string>();
+      s.add(e.ruc);
+      porNombre.set(nombre, s);
+    }
+  }
+  return { porNumero, porNombre };
+}
+
+/**
+ * Empresa del grafo que corresponde a la fuente de una columna. Primero por los RUC que cita el
+ * presupuesto; si no trae, por los de las solicitudes dirigidas a esa fuente, sin el de la convocante.
+ * Se cruza por el número sin el DV, porque el OCR y los propios documentos lo equivocan (Mario
+ * Fleitas figura con 3.938.422-4 y el OCDS lo tiene como 3938422-5). Si ningún RUC cruza, por el
+ * nombre: debe ser igual a la razón social o al nombre de fantasía de una sola empresa.
+ * Si los RUC llevan a más de una empresa, no se cruza.
+ */
+export function cruzarFuente(
+  fuente: { nombre_fuente: string; rucs: string[]; rucs_solicitud: string[] },
+  indice: ReturnType<typeof indiceEmpresas>,
+  rucConvocante: string | null = null,
+): CruceFuente | null {
+  const numeroConvocante = rucConvocante ? /^(\d+)-?\d?$/.exec(rucConvocante)?.[1] : null;
+  for (const rucs of [fuente.rucs, fuente.rucs_solicitud]) {
+    const hallados = new Map<string, string>(); // RUC del grafo → RUC del documento
+    for (const r of rucs) {
+      const n = /^(\d+)-\d$/.exec(r)?.[1];
+      if (!n || n === numeroConvocante) continue;
+      for (const g of indice.porNumero.get(n) ?? []) if (!hallados.has(g)) hallados.set(g, r);
+    }
+    if (hallados.size === 1) {
+      const [[ruc, doc]] = [...hallados];
+      return doc === ruc ? { ruc, cruce: "ruc" } : { ruc, cruce: "ruc", ruc_documento: doc };
+    }
+    if (hallados.size > 1) return null;
+  }
+  // "MARIO FLEITAS-MF CONSTRUCCIONES": se prueba el nombre entero y cada parte.
+  const nombres = [fuente.nombre_fuente, ...fuente.nombre_fuente.split(/\s+-\s+|-/)].map((n) => normalizeName(n)).filter((n) => n.length >= 6);
+  const hallados = new Set<string>();
+  for (const n of nombres) for (const r of indice.porNombre.get(n) ?? []) hallados.add(r);
+  return hallados.size === 1 ? { ruc: [...hallados][0], cruce: "nombre" } : null;
 }

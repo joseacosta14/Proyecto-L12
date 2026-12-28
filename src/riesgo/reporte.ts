@@ -296,6 +296,7 @@ export const VERIFICAR: Record<string, string> = {
   B7: "B7: el contenido de la protesta y cómo la resolvió la DNCP.",
   B8: "B8: las especificaciones técnicas de los ítems caros frente a las compras con las que se comparan (calidad, presentación, marca) y si el contrato es abierto.",
   B9: "B9: los contratos, adendas y órdenes de pago de la adjudicación; si hay una ampliación sin cargar o un pago repetido.",
+  B10: "B10: el dictamen de estimación de costos frente a cada presupuesto escaneado (fila por fila), quién pidió los presupuestos y a quién, y las propiedades de los archivos (autor, fecha).",
   C1: "C1: la fecha de constitución y la experiencia que acreditó la empresa.",
   C2: "C2: por qué la institución concentra las compras en este proveedor.",
   C3: "C3: si la sanción estaba vigente (y no suspendida) en la fecha de la adjudicación.",

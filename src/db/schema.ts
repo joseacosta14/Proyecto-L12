@@ -15,9 +15,11 @@ export const CONSTRAINTS: string[] = [
   "CREATE CONSTRAINT alerta_id IF NOT EXISTS FOR (a:Alerta) REQUIRE a.id IS UNIQUE",
   "CREATE CONSTRAINT entidad_publica_codigo IF NOT EXISTS FOR (e:EntidadPublica) REQUIRE e.codigo IS UNIQUE",
   "CREATE CONSTRAINT sancion_id IF NOT EXISTS FOR (s:Sancion) REQUIRE s.id IS UNIQUE",
+  "CREATE CONSTRAINT lista_internacional_id IF NOT EXISTS FOR (x:ListaInternacional) REQUIRE x.id IS UNIQUE",
   "CREATE CONSTRAINT declaracion_id IF NOT EXISTS FOR (d:DeclaracionJurada) REQUIRE d.id IS UNIQUE",
   "CREATE CONSTRAINT item_catalogo_codigo IF NOT EXISTS FOR (c:ItemCatalogo) REQUIRE c.codigo IS UNIQUE",
   "CREATE CONSTRAINT contacto_tipo_valor IF NOT EXISTS FOR (c:Contacto) REQUIRE (c.tipo, c.valor) IS UNIQUE",
+  "CREATE CONSTRAINT dictamen_costo_sha256 IF NOT EXISTS FOR (d:DictamenCosto) REQUIRE d.sha256 IS UNIQUE",
 ];
 
 export const INDEXES: string[] = [

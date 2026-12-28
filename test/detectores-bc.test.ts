@@ -36,7 +36,7 @@ test("umbrales: mediana", () => {
 test("todos los detectores tienen id único", () => {
   const ids = DETECTORES.map((d) => d.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual(ids, ["A1", "A2", "A3", "A4", "A5", "A6", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "C1", "C2", "C3", "C4", "D1", "D2", "D4", "D5", "D6"]);
+  assert.deepEqual(ids, ["A1", "A2", "A3", "A4", "A5", "A6", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "B10", "C1", "C2", "C3", "C4", "D1", "D2", "D4", "D5", "D6"]);
 });
 
 // --- B1 ---------------------------------------------------------------------
@@ -330,4 +330,76 @@ test("D6: la institución dio el contacto en un solo registro → un nivel menos
   assert.equal(a.nivel, "media");
   assert.ok(a.motivos.some((m) => m.includes("cargado por error")));
   assert.ok(a.motivos[0].includes("lo dio en 1 de sus 120 registros"));
+});
+
+// --- B10 · Referencia dirigida ---------------------------------------------------
+
+import { alertaB10, factorAdjudicado, nombreEmpresa, type FilaB10 } from "../src/detectores/b10-referencia-dirigida.js";
+
+function filaB10(over: Partial<FilaB10> = {}, dict: Partial<FilaB10["dictamen"]> = {}): FilaB10 {
+  return {
+    elementId: "l1", ocid: "ocds-03ad3f-461292-1", id_llamado: "461292", titulo: "Reparación de escuela",
+    fecha_publicacion: "2025-07-20", monto_estimado: 198_233_093, numero_oferentes: 1,
+    institucion_id: "10", institucion: "Municipalidad de Nueva Toledo",
+    dictamen: {
+      archivo: "x_461292/DICTAMEN.dictamen.json", sha256: "abc", filas: 30, validas: 29,
+      igual: [26, 0, 0], simetricas: [26, 0, 0], nombres_fuente: ["CSE CONSTRUCCIONES", "MF CONSTRUCCIONES", ""],
+      cantidades: [123, 394, 862], referenciales: [40_000, 43_333, 28_000], ...dict,
+    },
+    presupuestos: [
+      { columna: 0, nombre: "CSE CONSTRUCCIONES", ruc: "5111973-0", razon_social: "EVER OVELAR AQUINO", cruce: "ruc",
+        oferto_aqui: false, gano_aqui: false, ganadas_convocante: 0, monto_convocante: null },
+    ],
+    ganadores: [{ ruc: "5579648-6", razon_social: "William David Alfonso Posteguillo", monto: 217_065_237 }],
+    items: [],
+    fuente: "Dictamen",
+    ...over,
+  };
+}
+
+test("B10: referencial igual a una fuente; sube si esa fuente es contratista de la convocante", () => {
+  const a = alertaB10(filaB10())!;
+  assert.equal(a.nivel, "media");
+  assert.equal(a.id, "B10:ocds-03ad3f-461292-1");
+  assert.match(a.motivos[0], /EVER OVELAR AQUINO \(«CSE CONSTRUCCIONES»\) en 26 de 29 filas .*90 %/);
+  assert.deepEqual(a.involucra, ["5111973-0", "5579648-6"]);
+
+  const contratista = filaB10({ presupuestos: [{ ...filaB10().presupuestos[0], ganadas_convocante: 4, monto_convocante: 1_113_192_439 }] });
+  const b = alertaB10(contratista)!;
+  assert.equal(b.nivel, "alta");
+  assert.ok(b.motivos.some((m) => /contratista de Municipalidad de Nueva Toledo: ganó otras 4 licitaciones/.test(m)));
+
+  const oferto = alertaB10(filaB10({ presupuestos: [{ ...filaB10().presupuestos[0], oferto_aqui: true }] }))!;
+  assert.equal(oferto.nivel, "alta");
+});
+
+test("B10: sin alerta si el referencial promedia de verdad (control 468362) o hay pocas filas", () => {
+  assert.equal(alertaB10(filaB10({}, { validas: 23, igual: [1, 0, 0] })), null);
+  assert.equal(alertaB10(filaB10({}, { validas: 4, igual: [4, 0, 0] })), null);
+  // Con menos de 10 filas comprobadas baja un nivel.
+  assert.equal(alertaB10(filaB10({}, { validas: 6, igual: [5, 0, 0] }))!.nivel, "baja");
+});
+
+test("B10: fuente sin empresa en el grafo y nombre de fantasía", () => {
+  const a = alertaB10(filaB10({ presupuestos: [] }))!;
+  assert.match(a.motivos[0], /«CSE CONSTRUCCIONES» \(sin RUC en el grafo\)/);
+  assert.equal(nombreEmpresa({ ruc: "2984725-7", razon_social: "EDGAR ALBERTO SAMUDIO LEON Nombre Fantasia: BEM EMPRENDIMIENTOS" }),
+    "EDGAR ALBERTO SAMUDIO LEON (BEM EMPRENDIMIENTOS)");
+});
+
+test("B10: factor constante entre el adjudicado y el referencial", () => {
+  const cantidades = [123, 394, 862, 17, 50.64];
+  const referenciales = [40_000, 43_333, 28_000, 33_600, 26_100];
+  const items = [
+    { cantidad: 123, precio_unitario: 43_800, n_items: 1 },
+    { cantidad: 394, precio_unitario: 47_450, n_items: 1 },
+    { cantidad: 862, precio_unitario: 30_660, n_items: 1 },
+    { cantidad: 17, precio_unitario: 36_792, n_items: 1 },
+    { cantidad: 1000, precio_unitario: 1, n_items: 1 },       // no cruza con ninguna fila
+    { cantidad: 50.64, precio_unitario: 99_999, n_items: 3 }, // agrupa renglones: no se usa
+  ];
+  assert.deepEqual(factorAdjudicado(cantidades, referenciales, items), { factor: 1.095, items: 4, cruzados: 4 });
+  const a = alertaB10(filaB10({ items }, { cantidades, referenciales }))!;
+  assert.equal(a.nivel, "alta");
+  assert.ok(a.motivos.some((m) => /referencial × 1,095 en 4 de 4 ítems/.test(m)));
 });

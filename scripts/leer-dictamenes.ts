@@ -9,12 +9,14 @@
  * y escribe data/reportes/dictamenes.csv con una línea por dictamen.
  *
  * Para cada columna de fuentes busca, entre los presupuestos de la misma carpeta (archivos con
- * "presupuesto" en el nombre, con texto propio o con OCR), el que contiene la mayor parte de sus precios.
+ * "presupuesto" en el nombre, con texto propio o con OCR), el que contiene la mayor parte de sus precios,
+ * y anota los RUC que citan ese presupuesto y las solicitudes dirigidas a esa fuente. El número de
+ * llamado sale de la carpeta (x_461292 o 461292). `npm run ingest:dictamenes` lo lleva al grafo.
  */
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { leerDictamen, resumirDictamen, type FilaDictamen } from "../src/etl/fuentes/dictamen.js";
+import { idLlamadoDeRuta, leerDictamen, nombreDePresupuesto, resumirDictamen, rucsEnTexto, type FilaDictamen } from "../src/etl/fuentes/dictamen.js";
 import { montosEn } from "../src/etl/fuentes/ocr.js";
 
 const ES_DICTAMEN = /precios?\s+referencial|comparaci[oó]n\s+de\s+precios|estimaci[oó]n\s+de\s+costo/i;
@@ -27,25 +29,48 @@ async function* archivos(dir: string): AsyncGenerator<string> {
   }
 }
 
-/** Presupuestos de la carpeta: nombre → montos que aparecen en su texto. */
-async function presupuestos(dir: string): Promise<Map<string, Set<number>>> {
-  const out = new Map<string, Set<number>>();
+/** Presupuestos de la carpeta: nombre → montos que aparecen en su texto y RUC que cita. */
+async function presupuestos(dir: string): Promise<Map<string, { montos: Set<number>; rucs: Set<string> }>> {
+  const out = new Map<string, { montos: Set<number>; rucs: Set<string> }>();
   for (const f of await readdir(dir)) {
     if (!/presupuesto/i.test(f) || /^solicitud/i.test(f) || !/\.(ocr\.)?txt$/.test(f)) continue;
     const nombre = f.replace(/\.(ocr\.)?txt$/, "");
-    const montos = out.get(nombre) ?? new Set<number>();
-    for (const m of montosEn(await readFile(join(dir, f), "utf8"))) montos.add(m);
-    out.set(nombre, montos);
+    const p = out.get(nombre) ?? { montos: new Set<number>(), rucs: new Set<string>() };
+    const texto = await readFile(join(dir, f), "utf8");
+    for (const m of montosEn(texto)) p.montos.add(m);
+    for (const r of rucsEnTexto(texto)) p.rucs.add(r);
+    out.set(nombre, p);
   }
   return out;
 }
 
-function fuenteDeColumna(filas: FilaDictamen[], columna: number, presup: Map<string, Set<number>>) {
+// Palabras que no distinguen a un oferente de otro en el nombre de un archivo.
+const GENERICAS = new Set(["CONSTRUCCIONES", "CONSTRUCTORA", "INGENIERIA", "EMPRESA", "EMPRENDIMIENTOS", "SERVICIOS", "SA", "SRL", "EAS", "DE", "LA", "EL", "Y"]);
+
+/**
+ * RUC de las solicitudes de presupuesto (o de precio referencial) dirigidas a la misma fuente: las que
+ * llevan en el nombre alguna palabra propia del presupuesto ("MF", "CSE", "BEM"). Traen también el RUC
+ * de la convocante, que se descarta al cruzar con el grafo.
+ */
+async function rucsDeSolicitudes(dir: string, nombre: string): Promise<string[]> {
+  const propias = nombreDePresupuesto(nombre).toUpperCase().split(/[^A-ZÑ0-9]+/).filter((w) => w.length >= 2 && !GENERICAS.has(w));
+  if (!propias.length) return [];
+  const out = new Set<string>();
+  for (const f of await readdir(dir)) {
+    if (!/^solicitud/i.test(f) || !/\.(ocr\.)?txt$/.test(f)) continue;
+    const palabras = new Set(f.replace(/\.(ocr\.)?txt$/, "").toUpperCase().split(/[^A-ZÑ0-9]+/));
+    if (!propias.some((w) => palabras.has(w))) continue;
+    for (const r of rucsEnTexto(await readFile(join(dir, f), "utf8"))) out.add(r);
+  }
+  return [...out];
+}
+
+function fuenteDeColumna(filas: FilaDictamen[], columna: number, presup: Map<string, { montos: Set<number>; rucs: Set<string> }>) {
   const valores = filas.map((f) => (f.correccion?.columna === columna ? f.correccion.despejado : f.fuentes[columna]));
-  let mejor: { nombre: string; parte: number } | null = null;
-  for (const [nombre, montos] of presup) {
+  let mejor: { nombre: string; parte: number; rucs: string[] } | null = null;
+  for (const [nombre, { montos, rucs }] of presup) {
     const parte = valores.filter((v) => montos.has(v)).length / valores.length;
-    if (!mejor || parte > mejor.parte) mejor = { nombre, parte };
+    if (!mejor || parte > mejor.parte) mejor = { nombre, parte, rucs: [...rucs] };
   }
   return mejor && mejor.parte >= 0.6 ? mejor : null;
 }
@@ -71,8 +96,12 @@ async function main() {
       const r = resumirDictamen(filas);
       const usables = filas.filter((f) => f.estado === "valida" || f.estado === "reparada" || f.estado === "promedio");
       const presup = await presupuestos(dirname(json));
-      const fuentes = Array.from({ length: r.columnas ?? 0 }, (_, c) => fuenteDeColumna(usables.filter((f) => f.fuentes.length === r.columnas), c, presup));
-      await writeFile(`${base}.dictamen.json`, JSON.stringify({ pdf: doc.pdf, sha256: doc.sha256, resumen: r, fuentes, filas }, null, 1));
+      const fuentes = await Promise.all(Array.from({ length: r.columnas ?? 0 }, async (_, c) => {
+        const f = fuenteDeColumna(usables.filter((x) => x.fuentes.length === r.columnas), c, presup);
+        return f && { ...f, nombre_fuente: nombreDePresupuesto(f.nombre), rucs_solicitud: await rucsDeSolicitudes(dirname(json), f.nombre) };
+      }));
+      const id_llamado = idLlamadoDeRuta(json);
+      await writeFile(`${base}.dictamen.json`, JSON.stringify({ pdf: doc.pdf, sha256: doc.sha256, id_llamado, resumen: r, fuentes, filas }, null, 1));
 
       // La columna en que el referencial coincide más veces con la fuente.
       const c = r.referencialIgualAFuente.reduce((m, v, k, a) => (v > a[m] ? k : m), 0);

@@ -212,6 +212,26 @@ Si varias empresas de la misma licitación cumplen la regla, queda una sola aler
 
 **Límites:** el pago puede estar cargado con el código de contratación de otro llamado del mismo proveedor. PETROPAR compra combustible con precio de fórmula internacional, y el monto del contrato es una estimación (G. 35.460 millones de exceso en la gasolina de Trafigura, 374101). Hay que ver los contratos, adendas y órdenes de pago.
 
+## B10 · Referencia dirigida
+
+**Sujeto:** la licitación; involucra a las empresas de los presupuestos y al ganador. **Patrón:** en el dictamen de estimación de costos de la UOC, el precio referencial de cada ítem debería ser el promedio de las fuentes (presupuestos y precios adjudicados en otros llamados). Si en casi todas las filas es exactamente el precio de una sola fuente, el "promedio" no promedia nada: la referencia es ese presupuesto. Con tres fuentes, las otras dos quedan a la misma distancia por arriba y por abajo.
+
+Necesita los dictámenes pasados por OCR y cargados: `npm run ocr`, `npm run dictamenes` y `npm run ingest:dictamenes`. La carga crea `(:Licitacion)-[:TIENE_DICTAMEN]->(:DictamenCosto)-[:USA_PRESUPUESTO {columna}]->(:Empresa)`. La empresa de cada columna sale del RUC que cita su presupuesto o, si no trae, de las solicitudes dirigidas a esa fuente (sin el RUC de la convocante). Se cruza por el número sin el dígito verificador, porque el OCR y los documentos lo equivocan (Mario Fleitas figura con 3.938.422-4 y en el OCDS es 3938422-5). Sin RUC, por el nombre, si es igual a la razón social o al nombre de fantasía de una sola empresa; el motivo lo dice. El número de llamado sale de la carpeta (`x_461292`); si la licitación no trae `id_llamado` en el OCDS, se busca por el ocid.
+
+Solo cuentan las filas con el promedio comprobado por su aritmética. Se alerta si el referencial es el precio de una sola fuente en el 60 % o más de esas filas, con al menos 5.
+
+| Nivel | Regla |
+|---|---|
+| alta | Además, la empresa de esa fuente ganó otras licitaciones de la misma convocante, ofertó o ganó en el llamado, o el ganador cobra el referencial por un factor constante en 3 o más ítems (y el 60 % de los cruzados) |
+| media | El resto |
+| — | Un nivel menos con menos de 10 filas comprobadas |
+
+**Factor constante.** Los ítems adjudicados del OCDS se cruzan con las filas del dictamen por la cantidad, solo si hay una sola fila con esa cantidad y el ítem no agrupa varios renglones (`n_items` = 1). En la 473346, el precio adjudicado es el referencial × 1,050 en los 5 ítems que cruzan. En la 461292 (× 1,095 en los 32 renglones del CCO) solo cruza uno, porque el OCDS agrupa los renglones por código del catálogo: el factor completo hay que verlo en la oferta.
+
+**Primera corrida (2026-12-28, 11 dictámenes de Nueva Toledo y San Joaquín):** 7 alertas, 6 altas y una media. En las 6 altas la fuente es CSE Ingeniería (Ever Ovelar Aquino), contratista de las dos municipalidades (4 licitaciones ganadas en Nueva Toledo, 2 en San Joaquín). La media es la 476159, con el presupuesto de BEM (Edgar Alberto Samudio León, identificado por el nombre de fantasía), que no es contratista de San Joaquín. No alertan la 468362 (control: es un promedio de verdad), ni la 461286, 468385 y 473715 (el referencial coincide en menos del 60 % de las filas). Las licitaciones con B10 pasan de unos 5 puntos a entre 14,5 y 35,1 (puestos 137 a 4.890 de 67.338).
+
+**Límites:** solo mira los dictámenes que se bajaron y pasaron por OCR (hoy, dos municipalidades). Que la referencia sea un presupuesto no prueba que se haya dirigido: la UOC puede haber tomado el más completo. Los presupuestos son públicos en el llamado. Hay que cotejar cada fila con el escaneo, ver quién pidió los presupuestos y las propiedades de los archivos (en Nueva Toledo, los dos presupuestos de cada obra salieron del mismo Word con minutos de diferencia).
+
 ## C1 · Proveedor nuevo con adjudicaciones grandes
 
 **Sujeto:** la empresa (personas jurídicas y sin tipo; no consorcios, que se forman para cada licitación).
@@ -627,7 +647,7 @@ Cuando el referencial coincide al guaraní con una fuente, el "promedio" no prom
 - D3: aportes de campaña del TSJE.
 - D2: completar la lista de PEP con las autoridades electas del TSJE, para incluir a quienes no presentaron la DJCI.
 - A4 con montos ofertados (el "porcentaje fijo sobre el ganador"): necesita una fuente con los montos de las ofertas perdedoras. Desde el 2026-12-28 hay OCR de los CCO e informes (`npm run ocr`, [FUENTES_PY.md](FUENTES_PY.md)); falta el lector de tablas.
-- Referencia dirigida: ver la primera lectura de los dictámenes más abajo. Falta llevarlo al grafo: unir la fuente de cada columna (presupuesto con RUC) con la `Empresa`, con quien ofertó y ganó, y con la convocante, y medir la proporción de filas en que el referencial es el precio de esa fuente.
+- ~~Referencia dirigida~~: hecho el 2026-12-28 como B10. Falta bajar y pasar por OCR los dictámenes de más convocantes (hoy solo Nueva Toledo y San Joaquín), y ver si el mismo ganador se repite en varias alertas B10 con el mismo presupuestista (en las 7 gana William Alfonso).
 - (Planteo original, a partir de Iruña y Nueva Toledo): el precio de referencia sale de presupuestos de oferentes o de contratistas habituales de la misma convocante, o la oferta ganadora es la referencia o un presupuesto por un factor constante (×1,095 en la 461292). Necesita leer los dictámenes de estimación de costos con OCR y validar cada fila con su aritmética.
 - Centralidad: hoy solo es evidencia en A5 y A6. Sin casos conocidos no se sabe si una intermediación alta debería subir el nivel.
 - C4: contrastar el rubro de los ítems con las categorías que declara el proveedor (`details.categories`).

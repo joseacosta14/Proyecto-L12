@@ -14,6 +14,8 @@
     "ingest:sfp": "tsx scripts/ingest-sfp.ts",
     "ingest:sanciones": "tsx scripts/ingest-sanciones.ts",
     "ingest:abogacia": "tsx scripts/ingest-abogacia.ts",
+    "ingest:listas": "tsx scripts/ingest-listas.ts",
+    "ingest:dictamenes": "tsx scripts/ingest-dictamenes.ts",
     "detect": "tsx scripts/detectar.ts",
     "riesgo": "tsx scripts/riesgo.ts",
     "calibrar": "tsx scripts/calibrar.ts",

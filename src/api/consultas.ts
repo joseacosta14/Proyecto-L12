@@ -27,6 +27,17 @@ function aristasGano(filas: Gano[]): RelacionNeo4j[] {
   }));
 }
 
+/** "presupuestó" resume Empresa←USA_PRESUPUESTO←DictamenCosto←TIENE_DICTAMEN←Licitacion (B10). */
+interface Presupuesto { e: string; l: string; nombre: string | null; filas_igual: number | null; validas: number | null }
+
+function aristasPresupuesto(filas: Presupuesto[]): RelacionNeo4j[] {
+  const unicas = new Map(filas.map((x) => [`${x.e}|${x.l}`, x]));
+  return [...unicas.values()].map((x) => ({
+    elementId: `presupuesto:${x.e}:${x.l}`, type: "PRESUPUESTO", startNodeElementId: x.e, endNodeElementId: x.l,
+    properties: { nombre: x.nombre, filas_igual_al_referencial: x.filas_igual, filas_comprobadas: x.validas },
+  }));
+}
+
 export async function leer<T = Record<string, unknown>>(driver: Driver, q: string, p: Record<string, unknown> = {}): Promise<T[]> {
   const s = driver.session({ defaultAccessMode: neo4j.session.READ });
   try {
@@ -127,7 +138,7 @@ export async function subgrafoAlerta(driver: Driver, id: string, maxNodos = 200)
   if (!alerta) return null;
   if (alerta.dominio === "aml") return { ...(await subgrafoAlertaAml(driver, id, alerta.evidencia)), sujeto: alerta.sujeto?.id ?? null };
   const ocids = ocidsDeEvidencia(alerta.evidencia);
-  const [f] = await leer<FilaSubgrafo>(driver, `
+  const [f] = await leer<FilaSubgrafo & { presup: Presupuesto[] }>(driver, `
     MATCH (a:Alerta {id: $id})
     OPTIONAL MATCH (a)-[:SENALA]->(s)
     WITH a, s, COLLECT { MATCH (a)-[:INVOLUCRA]->(e:Empresa) RETURN e } AS emps
@@ -147,7 +158,7 @@ export async function subgrafoAlerta(driver: Driver, id: string, maxNodos = 200)
     }
     CALL (emps, s) {
       UNWIND emps AS e
-      MATCH (e)-[r:COMPARTE_CONTACTO|UBICADA_EN|ES_TITULAR_DE]-(x)
+      MATCH (e)-[r:COMPARTE_CONTACTO|UBICADA_EN|ES_TITULAR_DE|CORREO_REGISTRO]-(x)
       WHERE x = s OR COUNT { (x)--(e2:Empresa) WHERE e2 IN emps } >= 2
       RETURN collect(DISTINCT x) AS xs, collect(DISTINCT r) AS rx
     }
@@ -177,11 +188,18 @@ export async function subgrafoAlerta(driver: Driver, id: string, maxNodos = 200)
       MATCH (l)-[:TIENE_ADJUDICACION]->(:Adjudicacion)<-[r:ADJUDICADA_EN]-(g:Empresa)
       RETURN collect({e: elementId(g), l: elementId(l), monto: r.monto}) AS gano, collect(DISTINCT g) AS ganadores
     }
+    // B10: quién dio cada presupuesto del dictamen de estimación de costos.
+    CALL (lics) {
+      UNWIND lics AS l
+      MATCH (l)-[:TIENE_DICTAMEN]->(d:DictamenCosto)-[u:USA_PRESUPUESTO]->(p:Empresa)
+      RETURN collect({e: elementId(p), l: elementId(l), nombre: u.nombre, filas_igual: u.filas_igual, validas: d.validas}) AS presup,
+             collect(DISTINCT p) AS presupuestistas
+    }
     // Los ganadores van al final: si hay que recortar, se pierden antes que el sujeto o la evidencia.
-    RETURN ([s] + emps + extra + decl + lics + insts + oferentes + xs + ganadores)[0..$max] AS nodos,
-           rconv + rof + rx + rextra + rdecl AS relaciones, gano`,
+    RETURN ([s] + emps + extra + decl + lics + insts + oferentes + xs + presupuestistas + ganadores)[0..$max] AS nodos,
+           rconv + rof + rx + rextra + rdecl AS relaciones, gano, presup`,
   { id, ocids, detector: alerta.detector, documento: ["D2", "D4", "D5"].includes(String(alerta.detector)) ? (alerta.evidencia.documento ?? null) : null, max: neo4j.int(maxNodos), maxOferentes: neo4j.int(30) });
-  const g = armarSubgrafo(f.nodos.filter(Boolean), [...f.relaciones, ...aristasGano(f.gano)]);
+  const g = armarSubgrafo(f.nodos.filter(Boolean), [...f.relaciones, ...aristasGano(f.gano), ...aristasPresupuesto(f.presup)]);
   return { ...g, sujeto: alerta.sujeto?.id ?? null };
 }
 
@@ -189,10 +207,10 @@ export async function subgrafoAlerta(driver: Driver, id: string, maxNodos = 200)
 
 /** Vecinos de un nodo, para expandir el grafo en el visor. Las adjudicaciones se resumen como "GANO". */
 export async function vecindario(driver: Driver, elementId: string, limite = 60) {
-  const [f] = await leer<FilaSubgrafo & { grado: number; flujos: Flujo[] }>(driver, `
+  const [f] = await leer<FilaSubgrafo & { grado: number; flujos: Flujo[]; presup: Presupuesto[] }>(driver, `
     MATCH (n) WHERE elementId(n) = $id
     CALL (n) {
-      MATCH (n)-[r]-(m) WHERE NOT m:Adjudicacion AND NOT m:Alerta AND NOT r:TRANSFIERE AND NOT r:DEPOSITA_EFECTIVO
+      MATCH (n)-[r]-(m) WHERE NOT m:Adjudicacion AND NOT m:Alerta AND NOT m:DictamenCosto AND NOT r:TRANSFIERE AND NOT r:DEPOSITA_EFECTIVO
       RETURN collect(m)[0..$limite] AS ms, collect(r)[0..$limite] AS rs, count(m) AS grado
     }
     CALL (n) {
@@ -214,10 +232,19 @@ export async function vecindario(driver: Driver, elementId: string, limite = 60)
                                      tipo: x.tipo, n: x.k, total: x.total}] AS flujos,
              size(apoc.coll.toSet([x IN xs | x.m])) AS grado_flujos
     }
-    RETURN [n] + ms + mg + mf AS nodos, rs AS relaciones, gano, flujos, grado + grado_flujos AS grado`,
+    // B10: el dictamen se resume en una arista "presupuestó" entre la empresa y la licitación.
+    CALL (n) {
+      MATCH (n)-[:TIENE_DICTAMEN|USA_PRESUPUESTO]-(d:DictamenCosto)-[:TIENE_DICTAMEN|USA_PRESUPUESTO]-(m)
+      WHERE m <> n AND ((n:Licitacion AND m:Empresa) OR (n:Empresa AND m:Licitacion))
+      WITH n, m, d, COLLECT { MATCH (d)-[u:USA_PRESUPUESTO]->(x) WHERE x = n OR x = m RETURN u }[0] AS u LIMIT $limite
+      RETURN collect(m) AS mp,
+             collect({e: CASE WHEN n:Empresa THEN elementId(n) ELSE elementId(m) END, l: CASE WHEN n:Empresa THEN elementId(m) ELSE elementId(n) END,
+                      nombre: u.nombre, filas_igual: u.filas_igual, validas: d.validas}) AS presup
+    }
+    RETURN [n] + ms + mg + mf + mp AS nodos, rs AS relaciones, gano, flujos, presup, grado + grado_flujos AS grado`,
   { id: elementId, limite: neo4j.int(limite) });
   if (!f) return null;
-  return { ...armarSubgrafo(f.nodos, [...f.relaciones, ...aristasGano(f.gano), ...aristasDeFlujos(f.flujos)]), grado: f.grado, limite };
+  return { ...armarSubgrafo(f.nodos, [...f.relaciones, ...aristasGano(f.gano), ...aristasPresupuesto(f.presup), ...aristasDeFlujos(f.flujos)]), grado: f.grado, limite };
 }
 
 /** Un nodo con sus propiedades y las alertas que recaen sobre él o lo involucran. */

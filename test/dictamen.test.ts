@@ -73,3 +73,45 @@ test("Dictamen: el número de proceso en la columna de adjudicados no es un prec
   assert.equal(conIds[1].estado, "valida");
   assert.notEqual(sinIds[1].estado, "valida");
 });
+
+// --- Del dictamen al grafo -----------------------------------------------------
+
+import { cruzarFuente, idLlamadoDeRuta, indiceEmpresas, nombreDePresupuesto, rucsEnTexto } from "../src/etl/fuentes/dictamen.js";
+
+test("Dictamen: RUC de los presupuestos y solicitudes, con las variantes del OCR", () => {
+  assert.deepEqual(rucsEnTexto("DR. IGNACIO A PANE - C. Oviedo                R.U.C: 5111973-0"), ["5111973-0"]);
+  assert.deepEqual(rucsEnTexto("R.U.C. 3.938.422-4 · RUC N* 4066000-1 · RUC: 4086000 - 1 · RUC. N* 80025022-2"),
+    ["3938422-4", "4066000-1", "4086000-1", "80025022-2"]);
+  assert.deepEqual(rucsEnTexto("Rucio 1234567-8 · Cel: (0985) 725 218"), []);
+});
+
+test("Dictamen: número de llamado por la carpeta y nombre de la fuente por el archivo", () => {
+  assert.equal(idLlamadoDeRuta("data/raw/dncp/nueva-toledo/x_461292/DICTAMEN UOC.dictamen.json"), "461292");
+  assert.equal(idLlamadoDeRuta("data/raw/dncp/iruna/407034/docs/dictamen.json"), "407034");
+  assert.equal(idLlamadoDeRuta("data/raw/dncp/nueva-toledo/docs/473601_A_informe.dictamen.json"), null);
+  assert.equal(nombreDePresupuesto("PRESUPUESTO Y SOLICITUD DE PRESUPUESTO MF CONSTRUCCIONES"), "MF CONSTRUCCIONES");
+  assert.equal(nombreDePresupuesto("PRESUPUESTO DE LA EMPRESA CSE CONSTRUCCIONES.txt"), "CSE CONSTRUCCIONES");
+  assert.equal(nombreDePresupuesto("PRESUPUESTO DE MARIO FLEITAS"), "MARIO FLEITAS");
+});
+
+test("Dictamen: cruce de la fuente con la Empresa del grafo", () => {
+  const indice = indiceEmpresas([
+    { ruc: "5111973-0", razon_social: "EVER OVELAR AQUINO" },
+    { ruc: "3938422-5", razon_social: "Mario Fleitas" },
+    { ruc: "2984725-7", razon_social: "EDGAR ALBERTO SAMUDIO LEON Nombre Fantasia: BEM EMPRENDIMIENTOS" },
+    { ruc: "80006017-2", razon_social: "OTRA EMPRESA SA" },
+    { ruc: "1111111-1", razon_social: "JUAN PEREZ" },
+    { ruc: "2222222-2", razon_social: "JUAN PEREZ" },
+  ]);
+  const f = (nombre_fuente: string, rucs: string[] = [], rucs_solicitud: string[] = []) => ({ nombre_fuente, rucs, rucs_solicitud });
+  assert.deepEqual(cruzarFuente(f("CSE CONSTRUCCIONES", ["5111973-0"]), indice), { ruc: "5111973-0", cruce: "ruc" });
+  // DV mal escrito en el documento: cruza por el número y lo deja dicho.
+  assert.deepEqual(cruzarFuente(f("MF CONSTRUCCIONES", [], ["3938422-4"]), indice), { ruc: "3938422-5", cruce: "ruc", ruc_documento: "3938422-4" });
+  // El RUC de la convocante en la solicitud no cuenta.
+  assert.deepEqual(cruzarFuente(f("MF CONSTRUCCIONES", [], ["80006017-2", "3938422-4"]), indice, "80006017-2")?.ruc, "3938422-5");
+  // Por nombre: razón social o nombre de fantasía, y solo si es una sola empresa.
+  assert.deepEqual(cruzarFuente(f("MARIO FLEITAS-MF CONSTRUCCIONES"), indice), { ruc: "3938422-5", cruce: "nombre" });
+  assert.deepEqual(cruzarFuente(f("BEM EMPRENDIMIENTOS"), indice), { ruc: "2984725-7", cruce: "nombre" });
+  assert.equal(cruzarFuente(f("JUAN PEREZ"), indice), null);
+  assert.equal(cruzarFuente(f("MF CONSTRUCCIONES"), indice), null);
+});

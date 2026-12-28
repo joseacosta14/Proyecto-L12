@@ -45,7 +45,9 @@ Se cargan después del OCDS, porque solo completan lo que ya está en el grafo. 
 ```bash
 npm run ingest:set -- data/raw/set/ruc*.zip                     # listado de RUC de la DNIT (ex SET)
 npm run ingest:abogacia                                          # socios, directivos y beneficiarios finales (data/raw/abogacia/)
+npm run ingest:dictamenes                                        # dictámenes de estimación de costos leídos con OCR (B10)
 npm run ingest:sfp -- data/raw/sfp/funcionarios_*.csv.zip       # nómina de la SFP, uno o varios meses (--desde-cero para rehacer el cruce)
+npm run ingest:listas                                          # OFAC, BID y Banco Mundial (OpenSanctions)
 npm run ingest:sanciones -- data/raw/sanciones/sanciones.csv    # sanciones de la DNCP exportadas a CSV
 npm run descargar:djci                                          # declaraciones de intereses de la Contraloría (unas 2 h y media, reanudable)
 npm run ingest:djci
@@ -61,7 +63,7 @@ npm run ocr -- data/raw/dncp/iruna    # una carpeta o un PDF; sin argumentos, to
 
 Al lado de cada PDF deja `<nombre>.txt` si ya tenía texto, o `<nombre>.ocr.txt` (texto por página) y `<nombre>.ocr.json` (renglones con la posición y la confianza de cada palabra) si era un escaneo. Lleva un manifiesto con el SHA-256 de cada PDF (`data/raw/dncp/ocr-manifiesto.json`) y no repite los que no cambiaron; `--forzar` los rehace. Tarda unos 4 segundos por página.
 
-Después del OCR, `npm run dictamenes -- [carpeta …]` lee las planillas de comparación de precios de los dictámenes de estimación de costos. Valida cada fila con su aritmética (promedio y total), deja `<nombre>.dictamen.json` y resume en `data/reportes/dictamenes.csv` en qué parte de las filas el precio referencial es exactamente el de una de las fuentes, y de qué presupuesto de la carpeta sale esa columna.
+Después del OCR, `npm run dictamenes -- [carpeta …]` lee las planillas de comparación de precios de los dictámenes de estimación de costos. Valida cada fila con su aritmética (promedio y total), deja `<nombre>.dictamen.json` y resume en `data/reportes/dictamenes.csv` en qué parte de las filas el precio referencial es exactamente el de una de las fuentes, y de qué presupuesto de la carpeta sale esa columna, con los RUC que cita. `npm run ingest:dictamenes` los lleva al grafo (el número de llamado sale de la carpeta, `x_461292`) para el detector B10.
 
 Si se cargan nuevos años del OCDS, hay que volver a correr `ingest:sfp` e `ingest:djci`: los proveedores nuevos se cruzan con la nómina y se recalcula qué institución corresponde a qué entidad.
 
@@ -69,7 +71,7 @@ Si se cargan nuevos años del OCDS, hay que volver a correr `ingest:sfp` e `inge
 
 ```bash
 npm run detect                    # todos los detectores
-npm run detect -- --solo B3,D1    # solo algunos (A1 a A6, B1 a B9, C1 a C4, D1, D2, D4, D5, D6)
+npm run detect -- --solo B3,D1    # solo algunos (A1 a A6, B1 a B10, C1 a C4, D1, D2, D4, D5, D6)
 npm run detect -- --sin-guardar   # sin escribir (:Alerta) en el grafo
 ```
 
@@ -101,6 +103,16 @@ npm run aml:evaluar                              # ¿encuentra las tipologías p
 ```
 
 Formato de los CSV, detectores, pesos y resultados: [docs/AML.md](docs/AML.md). Cómo agregar un dominio: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
+
+### Empresas de fachada (datos públicos reales)
+
+El dominio `societario` busca, entre los proveedores del Estado, empresas cuyos dueños, capital, antigüedad o vínculos en el registro de la Abogacía del Tesoro no explican lo que ganan. No ve movimientos de dinero: no permite afirmar que hubo lavado. Ver [docs/SOCIETARIO.md](docs/SOCIETARIO.md).
+
+```bash
+npm run ingest:abogacia                          # capital, ocupaciones, fechas, correos y vínculos
+npm run detect -- --dominio societario           # S1 a S4 (después de npm run detect)
+npm run riesgo -- --dominio societario           # ranking de empresas
+```
 
 ## Visor y API
 
