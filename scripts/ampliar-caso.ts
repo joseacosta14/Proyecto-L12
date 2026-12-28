@@ -20,8 +20,8 @@ import { nombreSetNormalizado, parseLineaSet } from "../src/etl/fuentes/set.js";
 import { lineasZip } from "../src/etl/fuentes/zip.js";
 import { normalizeName } from "../src/etl/normalize.js";
 import {
-  coincideConPadron, esSociedad, identificar, leerSemillas, proponenteNombra, TEXTO_CONFIANZA,
-  type Contribuyente, type Identificacion,
+  coincideConPadron, esSociedad, identificar, indiceHermanas, leerSemillas, MAX_CORREO_PROPIO, proponenteNombra, TEXTO_CONFIANZA,
+  type Contribuyente, type Hermana, type Identificacion, type SociedadRegistro,
 } from "../src/casos/ampliar.js";
 
 const args = process.argv.slice(2);
@@ -80,6 +80,7 @@ for (const [archivo, rol, campo] of [["socios-full.csv", "socio", "denominacion_
 }
 interface Entidad { ruc: string; nombre: string; inscripcion: string | null; capital: number | null; origen: string; conPersonas: boolean }
 const entidades = new Map<string, Entidad>();
+const registro: SociedadRegistro[] = [];
 const conPersonas = new Set(filas.map((f) => f.ruc));
 {
   const rl = createInterface({ input: createReadStream(join(dirAbog, "entidad-full.csv"), "latin1"), crlfDelay: Infinity });
@@ -87,8 +88,11 @@ const conPersonas = new Set(filas.map((f) => f.ruc));
     const ruc = (f.ruc_nro ?? "").trim().replace(/^0+/, "");
     if (!/^\d{5,9}$/.test(ruc)) continue;
     entidades.set(ruc, { ruc, nombre: (f.denominacion ?? "").trim(), inscripcion: fechaAbogacia(f.fecha_inscripcion), capital: capitalAbogacia(f), origen: (f.origen ?? "").trim(), conPersonas: conPersonas.has(ruc) });
+    registro.push({ ruc, nombre: (f.denominacion ?? "").trim(), tipo: (f.tipo_entidad ?? "").trim(), correo: (f.correo_empresa ?? "").trim() || null,
+      fechaRegistro: fechaAbogacia(f.rpc_fecha) ?? fechaAbogacia(f.pers_jurid_fecha) });
   }
 }
+const { hermanas, correoCompartido } = indiceHermanas(registro);
 const vinculos = (d: string) => filas.filter((f) => f.documento === d);
 const miembros = (ruc: string) => filas.filter((f) => f.ruc === ruc);
 /** Semillas sin documento: filas de la Abogacía con exactamente el mismo nombre (solo para mostrar). */
@@ -111,6 +115,10 @@ ids.forEach((x, i) => {
   contactosSemilla.set(i, cs);
   for (const c of cs) { const n = (c.ruc as string).split("-")[0]; if (/^\d+$/.test(n)) rucsEmpresas.add(n); }
 });
+// Sociedades hermanas de cada empresa del caso (mismo correo o raíz del nombre): un paso, sin seguir a las hermanas.
+const hermanasDe = new Map<string, Hermana[]>();
+for (const r of rucsEmpresas) if (esSociedad(r)) hermanasDe.set(r, hermanas(r));
+const rucsHermanas = new Set([...hermanasDe.values()].flat().map((h) => h.ruc).filter((r) => !rucsEmpresas.has(r)));
 const dncp = await q(
   `UNWIND $docs AS d MATCH (e:Empresa) WHERE e.ruc STARTS WITH d + '-'
    OPTIONAL MATCH (e)-[:OFERTO_EN]->(l:Licitacion)
@@ -122,7 +130,7 @@ const dncp = await q(
      toString(desde) AS desde, toString(hasta) AS hasta, convocantes,
      [(a:Alerta)-[:INVOLUCRA]->(e) | a.detector + ' ' + a.nivel] AS alertas,
      [(e)-[:EN_LISTA]->(x) | coalesce(x.nombre, x.id)] AS listas`,
-  { docs: [...rucsEmpresas] });
+  { docs: [...rucsEmpresas, ...rucsHermanas] });
 const personasGrafo = await q(
   `UNWIND $docs AS d MATCH (p:Persona {documento: d})
    RETURN d AS documento,
@@ -164,13 +172,31 @@ const nombreDe = (x: Identificacion) => {
   const c = x.documento ? (x.candidatos.find((k) => k.numero === x.documento) ?? personasPadron.get(x.documento) ?? sociedades.get(x.documento)) : undefined;
   return c ? (esSociedad(c.numero) ? c.nombre : nombreSetNormalizado(c.nombre)) : x.semilla.texto;
 };
+/** Líneas de la ficha con las hermanas de una sociedad, con su estado en la SET y lo que ganó en la DNCP. */
+function lineasHermanas(ruc: string, sangria: string): string[] {
+  const hs = hermanasDe.get(ruc) ?? [];
+  const n = correoCompartido(ruc);
+  const out: string[] = [];
+  if (n > MAX_CORREO_PROPIO) out.push(`${sangria}- Su correo lo comparten ${n} sociedades (estudio contable, escribanía o fiduciaria): no se usa para buscar hermanas.`);
+  if (!hs.length) return out;
+  out.push(`${sangria}- **Sociedades hermanas (Abogacía, sin confirmar):**`);
+  for (const h of hs.slice(0, 15)) {
+    const r = dncp.find((k) => k.documento === h.ruc);
+    const set = sociedades.get(h.ruc)?.estado;
+    const compras = r && (r.adjudicaciones as number) > 0 ? `; DNCP: ${r.adjudicaciones} adjudicaciones (${gs(r.adjudicado)})${(r.alertas as string[]).length ? `, alertas ${(r.alertas as string[]).join(", ")}` : ""}` : "";
+    out.push(`${sangria}  - ${h.nombre} (${h.ruc}${set ? `, ${set}` : ""}): ${h.razones.join(", ")}${h.fuerte ? "" : " — sin correo en común"}${compras}.`);
+  }
+  if (hs.length > 15) out.push(`${sangria}  - … y ${hs.length - 15} más.`);
+  return out;
+}
 const ficha: any[] = [];
 const md: string[] = [
   `# Ficha del caso: ${carpeta}`, "",
-  `Generada el ${new Date().toISOString().slice(0, 10)} con \`npm run caso:ampliar\`. **No es una acusación ni una alerta.** Reúne lo que dicen las fuentes públicas sobre las semillas de \`semillas.txt\`, y un paso más: los otros dueños o directivos de sus empresas.`, "",
+  `Generada el ${new Date().toISOString().slice(0, 10)} con \`npm run caso:ampliar\`. **No es una acusación ni una alerta.** Reúne lo que dicen las fuentes públicas sobre las semillas de \`semillas.txt\`, y un paso más: los otros dueños o directivos de sus empresas y sus sociedades hermanas.`, "",
   "- Un nombre lleva a una cédula solo si es el único contribuyente del padrón que se llama así. Aun así es una **coincidencia sin confirmar**: confirmar con la imputación o el expediente antes de usarla.",
   "- La Abogacía tiene personas cargadas en solo el 31 % de las sociedades: que no aparezcan dueños no prueba nada.",
-  "- El MADES y los contactos de la DNCP se cruzan por nombre.", "",
+  "- El MADES y los contactos de la DNCP se cruzan por nombre.",
+  `- Sociedades hermanas: mismo correo de inscripción en la Abogacía (si lo usan ${MAX_CORREO_PROPIO} sociedades o menos) o una palabra rara del nombre en común con RUC casi seguido o inscripción cercana (90 días). Muchas familias arman grupos así: es contexto, no señal.`, "",
   "## Resumen", "",
   "| Semilla | Identificación | SET | Abogacía | DNCP | MADES |", "|---|---|---|---|---|---|",
 ];
@@ -197,7 +223,8 @@ for (const [i, x] of ids.entries()) {
     try { mades = await buscarMades(nombreBusq, sociedad); } catch (e) { console.warn(`  MADES: ${(e as Error).message}`); }
   }
   ficha.push({ semilla: s, confianza: x.confianza, documento: d, padron, candidatos: x.candidatos.slice(0, 10), abogacia: { entidad: ent, miembros: miembrosSociedad, empresas: empresasPersona, por_nombre: abNombre },
-    dncp: { propia: dncpPropia, empresas: dncpEmpresas, persona: pg, contactos: cont, empresas_contacto: dncpContactos }, mades });
+    dncp: { propia: dncpPropia, empresas: dncpEmpresas, persona: pg, contactos: cont, empresas_contacto: dncpContactos },
+    hermanas: Object.fromEntries([d, ...vs.map((v) => v.ruc), ...cont.map((c) => (c.ruc as string).split("-")[0])].filter((r): r is string => !!r && hermanasDe.has(r)).map((r) => [r, hermanasDe.get(r)])), mades });
 
   const nAbog = sociedad ? (ent ? (ent.conPersonas ? `${miembrosSociedad.length} personas` : "solo la ficha") : "no está") : `${vs.length} vínculos${abNombre.length ? ` (+${abNombre.length} por nombre)` : ""}`;
   const nDncp = [...dncpPropia, ...dncpEmpresas, ...dncpContactos].reduce((a, r) => a + (r.adjudicaciones as number), 0);
@@ -210,11 +237,13 @@ for (const [i, x] of ids.entries()) {
   if (ent) detalle.push(`- **Abogacía:** ${ent.nombre}, inscripción ${ent.inscripcion ?? "—"}, capital ${gs(ent.capital)}${ent.conPersonas ? "" : ", **sin personas cargadas**"}.`);
   for (const m of miembrosSociedad) detalle.push(`  - ${m.rol}: ${m.nombre}${m.documento ? ` (${m.documento})` : ""}${m.ocupacion ? `, ${m.ocupacion}` : ""}${m.detalle ? `, ${m.detalle}` : ""}${m.porcentaje ? `, ${m.porcentaje} %` : ""}`);
   if (sociedad && d && !ent) detalle.push("- **Abogacía:** no está en el registro.");
+  if (sociedad && d) detalle.push(...lineasHermanas(d, ""));
   if (!sociedad) {
     if (empresasPersona.length) detalle.push("- **Abogacía (por cédula):**");
     for (const v of empresasPersona) {
       detalle.push(`  - ${v.rol}${v.detalle ? ` (${v.detalle})` : ""} de **${v.entidad?.nombre ?? v.ruc}** (${v.ruc}${v.estado ? `, ${v.estado}` : ""}), ocupación declarada ${v.ocupacion || "—"}, capital ${gs(v.entidad?.capital)}.`);
       for (const o of v.otros.slice(0, 12)) detalle.push(`    - también ${o.rol}: ${o.nombre}${o.documento ? ` (${o.documento})` : ""}${o.ocupacion ? `, ${o.ocupacion}` : ""}`);
+      detalle.push(...lineasHermanas(v.ruc, "  "));
     }
     if (d && !empresasPersona.length) detalle.push("- **Abogacía (por cédula):** sin vínculos.");
     for (const a of abNombre.slice(0, 8)) detalle.push(`- Abogacía, mismo nombre (sin confirmar): ${a.rol} de ${entidades.get(a.ruc)?.nombre ?? a.ruc} (${a.ruc}), documento ${a.documento ?? "—"}.`);
@@ -228,6 +257,7 @@ for (const [i, x] of ids.entries()) {
     detalle.push(`- **Contacto en la DNCP con el mismo nombre (sin confirmar):** ${c.nombre} (${c.ruc}), contacto «${c.contacto}».`);
     const r = dncpContactos.find((k) => k.ruc === c.ruc);
     if (r) detalle.push(`  ${r.ofertas} ofertas y ${r.adjudicaciones} adjudicaciones (${gs(r.adjudicado)}) de ${String(r.desde ?? "").slice(0, 10) || "—"} a ${String(r.hasta ?? "").slice(0, 10) || "—"}. Convocantes: ${(r.convocantes as string[]).filter(Boolean).slice(0, 6).join("; ") || "—"}. Alertas: ${(r.alertas as string[]).join(", ") || "ninguna"}.`);
+    detalle.push(...lineasHermanas((c.ruc as string).split("-")[0], "  "));
   }
   if (pg) {
     if ((pg.trabaja_en as string[]).length) detalle.push(`- **Funcionario público (SFP):** ${(pg.trabaja_en as string[]).join("; ")}.`);

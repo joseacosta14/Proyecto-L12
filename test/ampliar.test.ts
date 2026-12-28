@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { coincideConPadron, identificar, leerSemillas, proponenteNombra } from "../src/casos/ampliar.js";
+import { coincideConPadron, identificar, indiceHermanas, leerSemillas, proponenteNombra, raicesNombre, type SociedadRegistro } from "../src/casos/ampliar.js";
 import { parsearMades, urlBusquedaMades } from "../src/etl/fuentes/mades.js";
 
 test("Semillas: nombres, documentos y notas", () => {
@@ -54,4 +54,39 @@ test("MADES: lectura de la página de resultados", () => {
   ]);
   assert.equal(r.filas[1].expediente, "https://www.mades.gov.py/expediente/fraccion-2/");
   assert.match(urlBusquedaMades("proponente", "VILLA LOMA", 2), /proponente=VILLA\+LOMA&pag=2$/);
+});
+
+test("Hermanas: mismo correo, raíz rara del nombre, y no los correos de estudio", () => {
+  const sa = "SOCIEDADES ANONIMAS";
+  const soc = (ruc: string, nombre: string, correo: string | null, fechaRegistro: string | null = null, tipo = sa): SociedadRegistro => ({ ruc, nombre, tipo, correo, fechaRegistro });
+  const registro = [
+    soc("80061977", "ITAPOPO MATERIALES DE CONSTRUCCIÓN SOCIEDAD ANÓNIMA", "itapopohome@hotmail.com", "2019-06-04"),
+    soc("80061978", "LOGÍSTICA ITAPOPO SOCIEDAD ANÓNIMA", "ITAPOPOHOME@hotmail.com", "2019-06-04"),
+    soc("80061994", "CANTERA ITAPOPO SOCIEDAD ANONIMA", "itapopohome@hotmail.com", "2019-06-04"),
+    soc("80016165", "CERÁMICA ITAPOPO SOCIEDAD ANÓNIMA", "ceramica@hotmail.com", "2019-06-11"),
+    soc("80097857", "COMISION VECINAL COLONIA ITAPOPO", null, null, "ASOCIACIONES QUE TENGAN POR OBJETO EL BIEN COMUN"),
+    // Misma palabra, pero inscripta años después y con otro correo: no es hermana.
+    soc("80120000", "ITAPOPO AGRO S.A.", "agro@gmail.com", "2023-02-01"),
+    // RUC seguido y el mismo día, pero sin correo ni nombre en común: no es hermana.
+    soc("80061980", "TRANSPORTES DEL NORTE S.A.", "otro@gmail.com", "2019-06-04"),
+    // Un estudio contable con 25 clientes: ni su correo ni la palabra «CLIENTE» (en 25 nombres) arman grupos.
+    ...Array.from({ length: 25 }, (_, i) => soc(String(80070000 + i * 100), `CLIENTE ${String.fromCharCode(65 + i)}${String.fromCharCode(65 + i)}ZE S.R.L.`, "estudio@gmail.com", null, "SOCIEDADES DE RESPONSABILIDAD LIMITADA")),
+  ];
+  const { hermanas, correoCompartido } = indiceHermanas(registro);
+  const h = hermanas("80061977");
+  assert.deepEqual(h.map((x) => x.ruc), ["80061978", "80061994", "80016165"]);
+  assert.equal(h[0].fuerte, true);
+  assert.ok(h[0].razones.includes("RUC casi seguido"));
+  assert.ok(h[0].razones.includes("inscriptas el mismo día (2019-06-04)"));
+  assert.ok(h[1].razones.includes("RUC casi seguido")); // 80061994: a 17 de distancia
+  assert.equal(h[2].fuerte, false); // Cerámica: «ITAPOPO» e inscripta una semana después
+  assert.ok(h[2].razones.includes("inscriptas con 7 días de diferencia"));
+  assert.deepEqual(hermanas("80070000"), []);
+  assert.equal(correoCompartido("80070000"), 25);
+  assert.deepEqual(hermanas("80097857"), []); // no es una sociedad comercial
+});
+
+test("Hermanas: raíces del nombre sin forma societaria ni palabras genéricas", () => {
+  assert.deepEqual(raicesNombre("Grupo Itapopo Import Export S.A."), ["ITAPOPO"]);
+  assert.deepEqual(raicesNombre("SOCIEDAD ANÓNIMA DEL SUR"), []);
 });

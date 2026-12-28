@@ -100,3 +100,99 @@ export function proponenteNombra(nombre: string, proponente: string, sociedad: b
   const resto = [...b];
   return a.every((x) => { const i = resto.indexOf(x); if (i >= 0) resto.splice(i, 1); return i >= 0; });
 }
+
+// --- Sociedades hermanas ------------------------------------------------------------------------
+
+/** Una sociedad del registro de la Abogacía, con lo necesario para buscar hermanas. */
+export interface SociedadRegistro {
+  ruc: string;
+  nombre: string;
+  tipo: string;
+  correo: string | null;
+  /** Fecha de inscripción en el Registro Público (aaaa-mm-dd). */
+  fechaRegistro: string | null;
+}
+
+export interface Hermana {
+  ruc: string;
+  nombre: string;
+  /** Por qué se la considera hermana: lo primero es siempre el correo o la raíz del nombre. */
+  razones: string[];
+  /** Mismo correo; si no, comparte una raíz del nombre y se inscribió cerca en el tiempo (más débil: puede ser un lugar o una palabra común). */
+  fuerte: boolean;
+}
+
+/** Un correo de más sociedades que esto es de un estudio contable, una escribanía o una fiduciaria. */
+export const MAX_CORREO_PROPIO = 10;
+/** Una palabra del nombre en más sociedades que esto no identifica a un grupo. */
+export const MAX_RAIZ = 10;
+/** RUC asignados con esta distancia o menos cuentan como «casi seguidos». */
+export const RUC_CERCANO = 20;
+/** Una hermana solo por el nombre necesita además inscribirse en el Registro Público con esta diferencia o menos (o RUC casi seguido). */
+export const DIAS_CERCANOS = 90;
+
+const RAIZ_VACIA = new Set(["SOCIEDAD", "ANONIMA", "RESPONSABILIDAD", "LIMITADA", "EMPRESA", "ACCIONES", "SIMPLIFICADA",
+  "INDIVIDUAL", "GRUPO", "GROUP", "PARAGUAY", "PARAGUAYA", "COMERCIAL", "INDUSTRIAL", "IMPORT", "EXPORT", "IMPORTADORA",
+  "EXPORTADORA", "SERVICIOS", "INVERSIONES"]);
+
+/** Palabras del nombre que pueden identificar a un grupo: 4 letras o más, sin forma societaria ni palabras genéricas. */
+export function raicesNombre(nombre: string): string[] {
+  return [...new Set(claveNombre(nombre).split(" ").filter((p) => p.length >= 4 && /\p{L}/u.test(p) && !RAIZ_VACIA.has(p)))];
+}
+
+export const esSociedadComercial = (tipo: string) => /^SOCIEDADES/.test(tipo.toUpperCase());
+
+/**
+ * Índice para buscar hermanas en todo el registro. Las hermanas comparten el correo de inscripción
+ * (si no es de un estudio) o una palabra rara del nombre («ITAPOPO»). La palabra sola no alcanza
+ * («PROPERTY» es tan rara como «ITAPOPO»): hace falta además un RUC casi seguido o una inscripción
+ * en el Registro Público con menos de DIAS_CERCANOS de diferencia. RUC y fecha tampoco alcanzan
+ * solos: los RUC se asignan en orden a todas las sociedades.
+ */
+export function indiceHermanas(registro: Iterable<SociedadRegistro>) {
+  const porRuc = new Map<string, SociedadRegistro>();
+  const porCorreo = new Map<string, string[]>();
+  const porRaiz = new Map<string, string[]>();
+  for (const s of registro) {
+    if (!esSociedadComercial(s.tipo)) continue;
+    porRuc.set(s.ruc, s);
+    const c = s.correo?.trim().toLowerCase();
+    if (c && c.includes("@")) porCorreo.set(c, [...(porCorreo.get(c) ?? []), s.ruc]);
+    for (const r of raicesNombre(s.nombre)) porRaiz.set(r, [...(porRaiz.get(r) ?? []), s.ruc]);
+  }
+  /** Cuántas sociedades comparten el correo de esta (para avisar cuando es de un estudio). */
+  const correoCompartido = (ruc: string) => {
+    const c = porRuc.get(ruc)?.correo?.trim().toLowerCase();
+    return c ? (porCorreo.get(c)?.length ?? 0) : 0;
+  };
+  const hermanas = (ruc: string): Hermana[] => {
+    const s = porRuc.get(ruc);
+    if (!s) return [];
+    const out = new Map<string, Hermana>();
+    const agregar = (otro: string, razon: string, fuerte: boolean) => {
+      if (otro === ruc) return;
+      const h = out.get(otro) ?? { ruc: otro, nombre: porRuc.get(otro)!.nombre, razones: [], fuerte: false };
+      h.razones.push(razon);
+      h.fuerte ||= fuerte;
+      out.set(otro, h);
+    };
+    const correo = s.correo?.trim().toLowerCase();
+    const delCorreo = correo ? (porCorreo.get(correo) ?? []) : [];
+    if (delCorreo.length <= MAX_CORREO_PROPIO) for (const o of delCorreo) agregar(o, `mismo correo (${correo})`, true);
+    for (const r of raicesNombre(s.nombre)) {
+      const rs = porRaiz.get(r) ?? [];
+      if (rs.length <= MAX_RAIZ) for (const o of rs) agregar(o, `nombre con «${r}»`, false);
+    }
+    for (const h of [...out.values()]) {
+      const o = porRuc.get(h.ruc)!;
+      const cercano = Math.abs(Number(o.ruc) - Number(ruc)) <= RUC_CERCANO;
+      const dias = o.fechaRegistro && s.fechaRegistro ? Math.abs(Date.parse(o.fechaRegistro) - Date.parse(s.fechaRegistro)) / 86_400_000 : null;
+      if (cercano) h.razones.push("RUC casi seguido");
+      if (dias === 0) h.razones.push(`inscriptas el mismo día (${o.fechaRegistro})`);
+      else if (dias !== null && dias <= DIAS_CERCANOS) h.razones.push(`inscriptas con ${Math.round(dias)} días de diferencia`);
+      if (!h.fuerte && !cercano && (dias === null || dias > DIAS_CERCANOS)) out.delete(h.ruc);
+    }
+    return [...out.values()].sort((a, b) => Number(b.fuerte) - Number(a.fuerte) || Number(a.ruc) - Number(b.ruc));
+  };
+  return { hermanas, correoCompartido };
+}
