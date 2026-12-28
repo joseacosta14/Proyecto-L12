@@ -104,3 +104,31 @@ test("A4: pierde siempre contra la misma empresa", () => {
   const [v] = alertasA4(datos(vinc, [{ a: "B", b: "X", tipo: "direccion", valor: "calle 1" }]));
   assert.equal(v.nivel, "alta");
 });
+
+test("A4 por par: gana en otro lado, pero nunca le gana a la misma empresa", () => {
+  const fecha = (i: number) => `2022-${String(i + 1).padStart(2, "0")}-01`;
+  const contraT = Array.from({ length: 10 }, (_, i) => lic(["X", "T"], ["T"], "M1", fecha(i)));
+  const otras = Array.from({ length: 10 }, (_, i) => lic(["X", `G${i}`], ["X"], "M2"));
+  const alertas = alertasA4(datos([...contraT, ...otras]));
+  assert.equal(alertas.length, 1); // por empresa no salta: X gana la mitad de sus ofertas
+  const [a] = alertas;
+  assert.equal(a.id, "A4:X>T");
+  assert.equal(a.nivel, "media");
+  assert.deepEqual(a.involucra, ["X", "T"]);
+  assert.equal(a.licitaciones?.length, 10);
+  assert.equal(a.evidencia.fecha_umbral, fecha(9));
+  assert.equal(a.evidencia.ganadas, 10);
+  // Con un vínculo, alta.
+  assert.equal(alertasA4(datos([...contraT, ...otras], [{ a: "T", b: "X", tipo: "persona", valor: "555" }]))[0].nivel, "alta");
+  // Nueve co-ofertas no alcanzan; una victoria de X, tampoco.
+  assert.equal(alertasA4(datos([...contraT.slice(1), ...otras])).length, 0);
+  assert.equal(alertasA4(datos([...contraT, lic(["X", "T"], ["X"]), ...otras])).length, 0);
+  // Un lote que ganan los dos rompe el "nunca".
+  assert.equal(alertasA4(datos([...contraT, lic(["X", "T"], ["X", "T"]), ...otras])).length, 0);
+});
+
+test("A4 por par: no repite el par que ya salió por empresa", () => {
+  const ls = Array.from({ length: 10 }, () => lic(["X", "B"], ["B"]));
+  const alertas = alertasA4(datos(ls));
+  assert.deepEqual(alertas.map((a) => a.id), ["A4:X"]);
+});

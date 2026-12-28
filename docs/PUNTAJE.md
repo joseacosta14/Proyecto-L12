@@ -135,6 +135,17 @@ Un caso real, para ver si el puntaje habría avisado antes que los organismos de
 Los pesos no cambian: es un solo caso.
 
 ## Reporte por licitación
+### Prueba retrospectiva: grupo Jure, seguridad (2026-12-28)
+
+Segundo caso. En 2024-03 la DNCP denunció una posible colusión en 14 licitaciones de seguridad (G. 50.467 millones) de TSV del Paraguay, Paraguay Security (DOBRESTEC en el OCDS), Alarmas y Monitoreo y Blue Ocean. En 2024-04 inhabilitó a Paraguay Security por 6 meses, pero por incumplimiento y mala fe, no por colusión. No se conoce resolución de la CONACOM.
+
+- **Hoy:** 1,2 puntos (B7) o sin puntaje. El sistema no habría avisado, ni siquiera con la Abogacía: solo Paraguay Security tiene personas cargadas.
+- **A4 no salta, aunque el patrón está:** TSV ganó las 10 licitaciones en que ofertó con Blue Ocean, y Blue Ocean no ganó ninguna. A4 evalúa a la empresa en todas sus ofertas, y Blue Ocean gana el 34 % en otro rubro.
+- **Regla por par** (X ofertó N veces o más junto a Y, nunca ganó, Y ganó todas): con N = 10 salen 19 pares en 2011–2026, y Blue Ocean → TSV es uno.
+- **Implementada en A4 el mismo día** (ver DETECTORES.md): 9 alertas nuevas, nivel medio. La de Blue Ocean → TSV sale el 2023-05-04, la fecha de adjudicación de la décima co-oferta: unos 10 meses antes de la denuncia. Sus 10 licitaciones pasan de 1,2 a entre 6,4 y 7,6 puntos, del puesto 2.300–2.900 al 779–1.475 de su año (9 % a 16 % superior). Entran en el radar, pero no arriba: es una sola alerta media repartida en 10 licitaciones. El par Paraguay Security–Alarmas y Monitoreo sigue sin alerta, porque Alarmas le ganó una vez.
+
+Los pesos no cambian. Detalle en `data/casos/grupo-jure/prueba-retrospectiva.md`.
+
 
 ```bash
 npm run reporte -- ocds-03ad3f-388443-1

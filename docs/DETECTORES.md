@@ -343,6 +343,10 @@ Para cada empresa vinculada se clasifican sus adjudicaciones:
 
 | Caso | Qué significa |
 |---|---|
+**Regla por par** (desde 2026-12-28): X ofertó junto a Y 10 veces o más, nunca ganó en ellas, y Y ganó todas. Cubre a la empresa que gana en otros rubros, y por eso no cumple el 10 %, pero que contra una empresa en particular pierde siempre. Un lote que ganan las dos rompe el "nunca". Si el par ya salió por empresa, no se repite. El id es `A4:X>Y`, y la evidencia trae `regla: "par"` y `fecha_umbral`, la fecha de la décima co-oferta (por fecha de adjudicación). Nivel alto si comparten un contacto poco común; si no, medio.
+
+En 2011–2026 la regla encuentra 19 pares: 10 ya salían por empresa y 9 son nuevos (A4 pasó de 130 a 139). Uno es el caso que la motivó, Blue Ocean, que nunca le ganó a TSV del Paraguay (ver la prueba del grupo Jure en [PUNTAJE.md](PUNTAJE.md)). Otro es Combu Bar, que nunca le ganó a Corporación Petrolera (14 veces). Los demás son posibles mercados de dos: personas físicas en obras de una sola municipalidad (Coronel Oviedo, Corpus Christi, Los Cedrales), un proveedor de matafuegos, y Automotive S.A., que gana la mitad de sus 1.415 ofertas y perdió 11 veces contra Ramón Fretes en 2024.
+
 | comité | La persona declaró integrar el comité de evaluación o administrar el contrato de una licitación (el ID del llamado viene en la observación del cargo) en la que la empresa ofertó |
 | misma institución, en el cargo | La empresa ganó en una institución donde la persona declaró un cargo, dentro de sus fechas |
 | misma institución, fuera de fechas | En esa institución, a 12 meses o menos del cargo, o con el cargo sin fechas |
