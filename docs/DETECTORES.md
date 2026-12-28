@@ -50,6 +50,25 @@ Que una de las dos haya ganado aparece en los motivos, pero **no sube el nivel**
 
 La evidencia trae la lista de licitaciones con sus montos, los años, cuántas veces ofertó la empresa en esa institución y la tasa de oferente único de la institución, como punto de comparación.
 
+## A7 · Oferente único en un llamado grande
+
+**Sujeto:** la licitación. **Agregado el 2026-12-28**, después de la prueba retrospectiva de Metrobús.
+
+**Patrón:** una licitación adjudicada, en una modalidad competitiva, con **un solo oferente** y un monto (el mayor entre el estimado y el adjudicado, en guaraníes) de **100.000 jornales mínimos o más** (`jornalesMedia`), con el jornal del día de la publicación. Son unos 8.000 a 11.000 millones de Gs, según el año. El número de oferentes se cuenta igual que en A2.
+
+A2 necesita que la misma empresa repita el patrón tres veces en la institución, así que no ve un único llamado enorme. Metrobús (291192, MOPC, 2015) fue una licitación internacional de G. 322.629 millones con una sola oferta, la de Mota-Engil.
+
+- Se excluyen toda modalidad "por excepción", la locación de inmuebles, la CVE con difusión previa y los **acuerdos** entre entidades del Estado. En los acuerdos no se espera competencia: Petropar figura comprando caña a Petropar.
+
+| Nivel | Regla |
+|---|---|
+| alta | 1.000.000 de jornales o más (`jornalesAlta`) |
+| media | Entre 100.000 y 1.000.000 |
+
+**Primera corrida (datos 2010–2026):** 807 alertas (65 altas). La mayoría son obras viales y edilicias por consorcios, y medicamentos con patente (adalimumab, nivolumab), donde un solo oferente es normal. **Contra las sancionadas** sale ×0,4, como A2 (×0,6): las sanciones de la DNCP son sobre todo por incumplimiento, no por falta de competencia.
+
+**Límites:** en obras o sistemas muy grandes puede haber pocas empresas capaces en el país. No se sabe cuántas compraron el pliego sin ofertar. Los llamados en dólares no entran.
+
 ## A5 · Nodos puente
 
 **Sujeto:** el teléfono, email, dirección o persona. Hay una alerta por nodo.
@@ -300,6 +319,27 @@ El OCDS también trae `details.categories` de cada proveedor, pero es lo que el 
 Los proveedores con 8 rubros o más en su historial son comerciales generales: bajan un nivel. Cada proveedor genera una sola alerta. Los motivos dicen cuánto más ganó después en el rubro nuevo. En el puntaje la señal se reparte, como C1 (8 puntos).
 
 **Límites:** el historial son los procesos cargados (los que tuvieron movimiento desde 2024, algunos adjudicados antes), así que no se ve lo que el proveedor vendió fuera de ellos. Un proveedor que amplía su giro de forma legítima también salta. La clasificación de los servicios en UNSPSC es ruidosa: el transporte de caudales aparece como servicio financiero (84) y no como seguridad (92). Por eso el umbral de afinidad es bajo.
+
+## C5 · Proveedor sin historial que gana por excepción
+
+**Sujeto:** la licitación. **Agregado el 2026-12-28**, después de la prueba retrospectiva de las compras COVID de la DINAC.
+
+**Patrón:** la **primera oferta** de la empresa en todos los datos (desde 2012-01-01, `inicioHistorial`, con al menos un año de datos antes) es una **contratación por excepción** que gana, por **1.000 jornales mínimos o más** (`montoMinimoJornales`; unos 64 a 112 millones de Gs). En la excepción, la institución elige a quién invitar.
+
+El caso que la motiva es el llamado 382262 (DINAC, 2020-04): tapabocas por G. 119,96 millones a Proyectos Global S.A., que era su primera y única oferta. La DNCP inhabilitó a la empresa por 36 meses en 2020-08.
+
+| Nivel | Regla |
+|---|---|
+| alta | La sociedad se constituyó o se inscribió en el Registro Público (Abogacía) 3 años o menos antes del llamado (`diasRegistroAlta`) |
+| media | El resto: sin fecha, o una sociedad antigua que nunca le había vendido al Estado |
+
+Los motivos dicen si fue la única oferente, si el llamado es de emergencia (por el título) y si la empresa volvió a ofertar.
+
+**Primera corrida:** 550 alertas (24 altas), unas 45 por año. **Contra las sancionadas** sale ×0,2.
+
+**Límites:** los proveedores exclusivos y extranjeros legítimos también entran. La fecha de inscripción de la Abogacía puede ser la de una reinscripción. No ve a Petropar/Solumedic (382100): Solumedic ofertaba desde 2010.
+
+Comparte el grupo `nuevo` con C1 en el puntaje.
 
 ## D1 · Funcionario proveedor
 

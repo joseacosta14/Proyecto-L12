@@ -39,6 +39,7 @@ export const PESOS: Record<string, PesoDetector> = {
   A4: { puntos: 15, familia: "A", grupo: "coofertas", diluye: true },
   A5: { puntos: 0, familia: "A", contexto: true },
   A6: { puntos: 12, familia: "A", grupo: "coofertas", diluye: true },
+  A7: { puntos: 10, familia: "A", grupo: "dominio" }, // provisional (2026-12-28): sale de un solo caso (Metrobús)
   B1: { puntos: 8, familia: "B" },
   B2: { puntos: 0, familia: "B", contexto: true },
   B3: { puntos: 15, familia: "B" },
@@ -49,10 +50,11 @@ export const PESOS: Record<string, PesoDetector> = {
   B8: { puntos: 15, familia: "B" },
   B9: { puntos: 12, familia: "B" }, // provisional, como B4: sin casos para calibrar
   B10: { puntos: 15, familia: "B" }, // provisional: sale de un solo caso (Nueva Toledo y San Joaquín)
-  C1: { puntos: 10, familia: "C", diluye: true },
+  C1: { puntos: 10, familia: "C", grupo: "nuevo", diluye: true },
   C2: { puntos: 6, familia: "C", grupo: "dominio", diluye: true },
   C3: { puntos: 30, familia: "C" },
   C4: { puntos: 8, familia: "C", diluye: true },
+  C5: { puntos: 10, familia: "C", grupo: "nuevo" }, // provisional (2026-12-28): sale de un solo caso (DINAC, tapabocas 2020)
   D1: { puntos: 25, familia: "D" },
   D2: { puntos: 20, familia: "D", grupo: "declaraciones" },
   D4: { puntos: 15, familia: "D", grupo: "declaraciones" },

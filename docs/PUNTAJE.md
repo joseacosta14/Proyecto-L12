@@ -13,7 +13,8 @@ riesgo(licitación) = Σ  puntos(detector) × factor(nivel) × alcance(señal)
 - **Un aporte por detector.** Si varias alertas del mismo detector afectan a una licitación (dos funcionarios en D1), suma la de mayor aporte; las otras quedan en el desglose como "ya contada".
 - **Grupos.** Los detectores que miden lo mismo con los mismos datos suman una sola vez, el de mayor aporte:
   - `coofertas`: A3, A4 y A6 (los tres salen del grafo de co-ofertas; A3 y A6 coinciden en 89 % de sus licitaciones).
-  - `dominio`: A2 y C2 (un proveedor que domina una institución; coinciden en 47 %).
+  - `dominio`: A2, C2 y A7 (un proveedor que domina una institución, o un llamado sin competencia; A2 y C2 coinciden en 47 %).
+  - `nuevo`: C1 y C5 (un proveedor sin historial con el Estado).
   - `declaraciones`: D2, D4 y D5 (la misma declaración jurada).
 - **Alcance.** Las señales sobre un conjunto (A2, A3, A4, A6, C1, C2, C4) se reparten: hasta 5 licitaciones cuentan enteras y, más allá, por √(5 / n). Una empresa que gana 20 licitaciones sin competencia aporta la mitad a cada una. D1, C3 y las declaraciones no se reparten: cada adjudicación a un funcionario o a un sancionado es una señal propia.
 - **Contexto.** A5 (contacto compartido por muchas empresas), B2 (abuso de excepciones) y B6 (pico de fin de año) describen a una institución o a un contacto, no a licitaciones: no suman. El reporte los muestra como contexto.
@@ -40,7 +41,9 @@ El puntaje se calcula al final de `npm run detect` (o con `npm run riesgo`) y qu
 | B10 Referencia dirigida | 15 | | | Provisional (2026-12-28): sale de un solo caso (Nueva Toledo y San Joaquín). Pesa como B8: es una señal de precio, más directa que B4 porque mira cada ítem del dictamen |
 | D6 Contacto de la convocante | 20 | | sí | Provisional (2026-12-28): sale de un solo caso (Iruña). Vínculo directo entre proveedor y convocante, como A1 entre competidores; pesa menos que A1 porque puede ser un error de carga |
 | A2 Oferente único recurrente | 10 | dominio | sí | En municipios chicos, a menudo no hay más oferentes |
-| C1 Proveedor nuevo | 10 | | sí | Sin fecha de constitución no hay nivel alto |
+| C1 Proveedor nuevo | 10 | nuevo | sí | Sin fecha de constitución no hay nivel alto |
+| A7 Oferente único en llamado grande | 10 | dominio | | Provisional (2026-12-28): sale de un solo caso (Metrobús). Pesa como A2; un llamado muy grande sin competencia puede ser un mercado de pocas empresas capaces |
+| C5 Excepción a proveedor sin historial | 10 | nuevo | | Provisional (2026-12-28): sale de un solo caso (DINAC, tapabocas 2020). Pesa como C1 |
 | C4 Fuera de rubro | 8 | | sí | Rubro sin relación con su historial; puede ser una ampliación legítima del giro (Fase 11) |
 | B1 Plazo corto | 8 | | | |
 | B5 Ampliaciones | 8 | | | |
@@ -155,6 +158,18 @@ Entra D6 con 20 puntos, provisional y repartido (`diluye`): sale de un solo caso
 ### B10, referencia dirigida (2026-12-28)
 
 Entra B10 con 15 puntos, provisional y sin repartir (cada alerta es una sola licitación). Con los 11 dictámenes cargados hay 7 alertas: las licitaciones pasan de unos 5 puntos (solo A2) a 20,5 (B10 + A2) y a 35,1 con D1 (461292 y 473346, puesto 137 de 67.338). El control, la 468362, sigue en 5,5.
+
+### A7 y C5, prueba retrospectiva de casos emblemáticos (2026-12-28)
+
+Entran A7 (oferente único en llamado grande) y C5 (excepción a proveedor sin historial), con 10 puntos cada uno, provisionales y sin repartir. La prueba de los casos emblemáticos mostró que Metrobús y las compras COVID de la DINAC no alertaban.
+
+| Caso | Antes | Después |
+|---|---|---|
+| Metrobús, 291192 (2015) | 2,4 (B5), puesto ~3.670 de 12.033 | 12,4 (A7 + B5), puesto 385 |
+| DINAC / Proyectos Global, 382262 (2020) | 1,2 (B7), puesto 2.718 de 9.117 | 11,2 (C5 + B7), puesto 285 |
+| Petropar / Solumedic, 382100 (2020) | 1,2 | 1,2: Solumedic tiene historial y B8 no ve sus precios |
+
+Contra las sancionadas, A7 sale ×0,4 y C5 ×0,2. El AUC general no cambia (0,54). Se probó también tratar en B8 la "Unidad Medida Global" con cantidad > 1 como "Unidad". Daba +9 y −18 alertas de calidad dudosa, como un dron "global" de G. 817 millones, y no alcanzaba a la DINAC, porque el código de los tapabocas mezcla cajas y unidades (p75/p25 de 15). Se descartó.
 
 ## Reporte por licitación
 
