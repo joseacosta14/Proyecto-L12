@@ -6,6 +6,7 @@ El motor tiene un **núcleo** que no sabe nada de contrataciones públicas ni de
 |---|---|---|---|---|
 | `dncp` · Contrataciones públicas | `(:Licitacion {ocid})` | `(:Empresa {ruc})` | A1–A6, B1–B7, C1–C3, D1, D2, D4, D5 | `src/detectores`, `src/riesgo`, `src/etl`; definición en `src/dominios/dncp/` |
 | `aml` · Prevención de lavado de dinero | `(:Cliente {id})` | `(:Cliente {id})` | L1–L7 | `src/dominios/aml/` ([AML.md](AML.md)) |
+| `societario` · Empresas de fachada | `(:Empresa {ruc})` | `(:Empresa {ruc})` | S1–S4 | `src/dominios/societario/` ([SOCIETARIO.md](SOCIETARIO.md)) |
 
 El código de la DNCP quedó donde estaba para no romper la historia ni las importaciones: `src/detectores/tipos.ts`, `src/detectores/persistencia.ts`, `src/riesgo/puntaje.ts` y `src/riesgo/calculo.ts` son ahora capas finas sobre el núcleo. Se verificó que el puntaje de las 8.294 licitaciones con alertas calculado por el núcleo es idéntico, desglose incluido, al de la Fase 9.
 

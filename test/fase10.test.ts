@@ -25,7 +25,7 @@ const U = umbralGs(); // 73.000.000 Gs
 
 test("núcleo: los dominios registrados son válidos y no repiten detectores", () => {
   assert.deepEqual(validarDominios(DOMINIOS), []);
-  assert.deepEqual(DOMINIOS.map((d) => d.id), ["dncp", "aml"]);
+  assert.deepEqual(DOMINIOS.map((d) => d.id), ["dncp", "aml", "societario"]);
   const [dncp, aml] = DOMINIOS;
   const errores = validarDominios([
     dncp,

@@ -19,7 +19,7 @@ El puntaje mejora de tres formas distintas, y cada fuente aporta a una o más de
 | 1 | DNCP: proveedores sancionados | ✅ API v3 sin token (`search/suppliers?details.sanctions.type=…`), desde el 2026-12-27 | Calibración, C3 | Cargadas: 2.427 sanciones de 1.514 proveedores (`data/raw/dncp/sanciones/`) |
 | 2 | Hacienda: nómina de funcionarios desde 2013 | ✅ API anónima | D1 antes de 2024 (la SFP cubre 2024–2026) | Probado, sin cargar |
 | 2 | Congreso: legisladores actuales e históricos | ✅ datos.congreso.gov.py, también vía OpenSanctions | PEP sin depender del TSJE (D2, D4) | Sin cargar |
-| 2 | OpenSanctions: sanciones internacionales, inhabilitados de bancos multilaterales, PEP | ✅ descarga en bloque (uso no comercial) | AML (L6), proveedores inhabilitados por el BID y el Banco Mundial | Sin cargar |
+| 2 | OpenSanctions: sanciones internacionales, inhabilitados de bancos multilaterales, PEP | ✅ descarga en bloque (uso no comercial) | AML (L6), proveedores inhabilitados por el BID y el Banco Mundial | ✅ OFAC, BID y Banco Mundial cargadas el 2026-12-28 (`npm run ingest:listas`) |
 | 2 | Contraloría: declaraciones de bienes y rentas | ✅ misma API que la DJCI | AML: crecimiento patrimonial de funcionarios proveedores o PEP | Sin usar |
 | 2 | Contraloría: informes de auditoría | ❓ PDF sueltos, sin catálogo abierto | Calibración | Carga manual de casos |
 | 3 | Rindiendo Cuentas (MEF): proyectos de inversión pública por territorio | ✅ CSV abiertos | Contexto de obras (avance financiero frente a físico) | Sin cargar |
@@ -137,6 +137,17 @@ No publica una lista de PEP. Los sujetos obligados arman la suya con fuentes com
 - La Contraloría publica informes de auditoría en PDF, sin catálogo abierto. Desde la Ley 7389/2024 también tiene las funciones de la ex SENAC.
 - El Poder Judicial tiene consulta por expediente. El sitio del Ministerio Público no respondió.
 - **Vía:** cargar los casos a mano en `data/calibracion/casos.csv`, con su fuente pública (informe, resolución o imputación). Unos 50 casos bien documentados ya permiten medir la precisión de las alertas altas.
+
+### Causas de corrupción de la Corte y listas internacionales (2026-12-28)
+
+**Causas.** [datos.csj.gov.py](https://datos.csj.gov.py/data/causascorrupcion) publica 925 filas (CC BY 4.0) con carátula, hecho punible, juzgado, estado y procesados, **sin cédula**.
+
+- `npx tsx scripts/descargar-causas.ts` baja la lista y los procesados de las causas de delitos relacionados (581 causas).
+- `npx tsx scripts/cruzar-causas.ts data/raw/set/ruc*.zip` los compara por nombre con las personas del grafo y cuenta homónimos en el padrón de RUC. Escribe `data/casos/validacion-causas/` y **no toca el grafo ni el puntaje**.
+- Resultado: 22 cruces; 15 con nombre único en el padrón, 11 de ellos dueños de una empresa oferente. Que el nombre sea único en el padrón no prueba identidad: el padrón solo tiene contribuyentes.
+- **No valida los detectores.** De esas 11 empresas, 5 tienen alguna alerta DNCP; en empresas con una cantidad parecida de ofertas se esperarían 4,2. La muestra es chica, muchas causas no tienen que ver con contrataciones y solo el 54 % de los oferentes tiene dueño cargado.
+
+**Listas.** `npm run ingest:listas` crea `(:Empresa|Persona)-[:EN_LISTA]->(:ListaInternacional)` solo cuando coinciden el RUC o la cédula y la lista indica Paraguay (sin ese filtro, cuatro documentos extranjeros coincidían con cédulas paraguayas). Lo que coincide solo por nombre va a `data/casos/listas/por-nombre.csv`. No activa C3 ni suma puntaje. Resultado: 1 por RUC y 3 por nombre.
 
 ## Orden propuesto
 

@@ -31,7 +31,7 @@ export interface RelacionNeo4j {
 }
 
 /** Orden de preferencia cuando un nodo tiene varias etiquetas. */
-const TIPOS = ["Alerta", "Licitacion", "Empresa", "Institucion", "Persona", "Contacto", "Direccion", "Adjudicacion", "EntidadPublica", "Sancion", "DeclaracionJurada", "Cliente", "Cuenta"];
+const TIPOS = ["Alerta", "Licitacion", "Empresa", "Institucion", "Persona", "Contacto", "Direccion", "Adjudicacion", "EntidadPublica", "Sancion", "ListaInternacional", "DeclaracionJurada", "Cliente", "Cuenta"];
 
 export function tipoDe(labels: string[]): string {
   return TIPOS.find((t) => labels.includes(t)) ?? labels[0] ?? "Nodo";
@@ -53,6 +53,7 @@ export function etiquetaDe(tipo: string, p: Record<string, unknown>): string {
     case "Alerta": return `${p.detector} · ${p.nivel}`;
     case "EntidadPublica": return corto(p.nombre_sfp ?? p.nombre ?? p.codigo);
     case "Sancion": return corto(`${p.tipo_original ?? p.tipo} desde ${p.desde}`);
+    case "ListaInternacional": return corto(p.lista);
     case "Cliente": return corto(p.nombre ?? p.id);
     case "Cuenta": return corto(p.id);
     case "DeclaracionJurada": return corto(`${p.tipo ?? "DJ"} ${p.fecha_presentacion ?? ""}`);
@@ -78,7 +79,7 @@ export function nodoVisor(n: NodoNeo4j): NodoVisor {
   // Los cargos de una declaración también son JSON en texto: la evidencia de la alerta ya los trae.
   if (tipo === "DeclaracionJurada") delete props.cargos_json;
   // El desglose del puntaje se entrega en /api/licitaciones/:ocid/riesgo.
-  if (tipo === "Licitacion") delete props.riesgo_desglose;
+  if (tipo === "Licitacion" || tipo === "Empresa") delete props.riesgo_desglose;
   return { id: n.elementId, tipo, etiqueta: etiquetaDe(tipo, props), props };
 }
 

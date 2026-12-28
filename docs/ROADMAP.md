@@ -91,6 +91,9 @@ El dominio AML (Fase 10) no tiene fuente pública: se carga desde la exportació
 ### L. Lavado de dinero (dominio AML, Fase 10)
 L1 estructuración de efectivo, L2 ciclo de fondos, L3 cuenta de paso, L4 perfil inconsistente, L5 datos compartidos, L6 PEP con fondos de terceros y L7 red cerrada de cuentas. Detalle en [AML.md](AML.md).
 
+### S. Empresas de fachada (dominio societario, datos públicos reales)
+S1 posible testaferro, S2 capital desproporcionado, S3 empresa recién inscripta y S4 red de sociedades. Detalle en [SOCIETARIO.md](SOCIETARIO.md).
+
 ### Puntaje
 `riesgo(licitacion) = Σ peso_i × indicador_i`. Los pesos se calibran contra casos públicos conocidos (sanciones de la DNCP, causas judiciales) y se documenta cada ajuste. Implementado en la Fase 9: [PUNTAJE.md](PUNTAJE.md).
 

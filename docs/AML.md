@@ -2,6 +2,8 @@
 
 Código: `src/dominios/aml/`. Es el segundo dominio sobre el núcleo ([ARQUITECTURA.md](ARQUITECTURA.md)): el mismo motor de señales explicables, puntaje y comunidades, aplicado a clientes, cuentas y movimientos de un sujeto obligado (un banco, una casa de cambios, una cooperativa). Igual que en la DNCP, **una señal no es una acusación**: ordena qué clientes revisar primero, y la decisión de un reporte de operación sospechosa la toma el oficial de cumplimiento.
 
+> Para empresas reales con datos públicos (testaferros, capital, sociedades nuevas, redes) está el dominio aparte [SOCIETARIO.md](SOCIETARIO.md).
+
 ## Datos
 
 No hay datos públicos de transacciones bancarias en Paraguay. El dominio se probó con **datos sintéticos** (`npm run aml:generar`) y está listo para cargar una exportación real con el mismo formato.
