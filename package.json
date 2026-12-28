@@ -27,7 +27,9 @@
     "ingest:aml": "tsx scripts/ingest-aml.ts",
     "aml:generar": "tsx scripts/aml-generar.ts",
     "aml:evaluar": "tsx scripts/aml-evaluar.ts",
-    "vigilar": "tsx scripts/vigilar-dncp.ts"
+    "vigilar": "tsx scripts/vigilar-dncp.ts",
+    "ocr": "tsx scripts/ocr-pdf.ts",
+    "dictamenes": "tsx scripts/leer-dictamenes.ts"
   },
   "engines": {
     "node": ">=20"

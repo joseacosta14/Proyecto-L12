@@ -596,6 +596,26 @@ Qué cambió y por qué:
 - **D4 sigue en 0, ahora por los datos y no por la cobertura.** Con 2010-05 a 2026-05 los cargos de 2021 y 2023 ya tienen sus 12 meses previos. De los 163 cargos PEP con alguna empresa de control, 36 tienen una empresa que ganó en su institución, pero ninguna llega a 2 adjudicaciones durante el cargo. Hay pocas autoridades con empresas declaradas y menos todavía que le vendan a su propia institución.
 - **A2, B4, B5 y B7 crecen en proporción a los datos:** son por licitación o por par institución–proveedor, y el histórico multiplica por 8,6 las licitaciones.
 
+## Lectura de los dictámenes de estimación de costos (2026-12-28)
+
+`npm run ocr` y `npm run dictamenes` sobre Nueva Toledo y San Joaquín (12 dictámenes). El lector valida cada fila con su aritmética: el referencial debe ser el promedio de las fuentes (±1 Gs), y la cantidad por el referencial debe dar el total. Admite el total cortado, los números de ítem y de ID intercalados y una sola fuente mal leída que se pueda despejar del promedio. Del 75 al 100 % de las filas quedan comprobadas en 10 de los 12 dictámenes.
+
+| Dictamen | Filas comprobadas | Referencial = precio de una fuente | Esa fuente |
+|---|---|---|---|
+| 473346 (Nueva Toledo) | 51 de 52 | 49 (96 %) | CSE Ingeniería |
+| 461292 (Nueva Toledo) | 29 de 30 | 26 (90 %) | CSE |
+| 476159 (San Joaquín) | 26 de 27 | 26 (100 %) | BEM Emprendimientos |
+| 476145 (San Joaquín) | 34 de 40 | 33 (97 %) | CSE |
+| 468350 (San Joaquín) | 31 de 36 | 28 (90 %) | CSE Ingeniería |
+| 468360 (San Joaquín) | 29 de 32 | 25 (86 %) | CSE |
+| 476140 (San Joaquín) | 18 de 20 | 14 (78 %) | CSE |
+| 461286 (Nueva Toledo) | 6 de 8 | 2 (33 %) | CSE |
+| 473715 (Nueva Toledo) | 5 de 5 | 2 (40 %) | CSE |
+| 468385 (Nueva Toledo) | 7 de 9 | 0 | — |
+| **468362 (San Joaquín)** | 23 de 23 | 1 (4 %) | — (control: es un promedio de verdad) |
+
+Cuando el referencial coincide al guaraní con una fuente, el "promedio" no promedia nada. Con tres fuentes, eso significa que las otras dos quedan a la misma distancia por arriba y por abajo. En la 461292, los precios del presupuesto de MF (con texto propio) son exactamente 2 × CSE − el precio "adjudicado" en cada ítem (24.067, 202.414, 44.313: cifras que no son redondas). Los precios adjudicados existen en los ID citados, pero en otros ítems: los 25.933 de la membrana asfáltica son de cerámica en la 464591 (Yhú), y los 29.900 de varias pinturas son de pintura de balancines y puertas. Es una señal para revisar, no una conclusión: hay que cotejar cada fila con el escaneo.
+
 ## Pendiente
 
 - Tabla de códigos de localidad: la ciudad `"1000"` en lugar de "Asunción" separa direcciones iguales (falso negativo en A1 y A5).
@@ -606,7 +626,9 @@ Qué cambió y por qué:
 - B3: los títulos de obras por tramo difieren en el nombre del lugar ("empedrado tramo CV-10-026 10 de Mayo" y "empedrado tramo CV-10-011 Pacucua": similitud 0,45–0,5) y no se agrupan. Probar, con casos, si conviene comparar solo las palabras del objeto.
 - D3: aportes de campaña del TSJE.
 - D2: completar la lista de PEP con las autoridades electas del TSJE, para incluir a quienes no presentaron la DJCI.
-- A4 con montos ofertados (el "porcentaje fijo sobre el ganador"): necesita una fuente con los montos de las ofertas perdedoras.
+- A4 con montos ofertados (el "porcentaje fijo sobre el ganador"): necesita una fuente con los montos de las ofertas perdedoras. Desde el 2026-12-28 hay OCR de los CCO e informes (`npm run ocr`, [FUENTES_PY.md](FUENTES_PY.md)); falta el lector de tablas.
+- Referencia dirigida: ver la primera lectura de los dictámenes más abajo. Falta llevarlo al grafo: unir la fuente de cada columna (presupuesto con RUC) con la `Empresa`, con quien ofertó y ganó, y con la convocante, y medir la proporción de filas en que el referencial es el precio de esa fuente.
+- (Planteo original, a partir de Iruña y Nueva Toledo): el precio de referencia sale de presupuestos de oferentes o de contratistas habituales de la misma convocante, o la oferta ganadora es la referencia o un presupuesto por un factor constante (×1,095 en la 461292). Necesita leer los dictámenes de estimación de costos con OCR y validar cada fila con su aritmética.
 - Centralidad: hoy solo es evidencia en A5 y A6. Sin casos conocidos no se sabe si una intermediación alta debería subir el nivel.
 - C4: contrastar el rubro de los ítems con las categorías que declara el proveedor (`details.categories`).
 - B7 cuenta todas las protestas; en el puntaje pesa poco (4 puntos) y suma junto con las demás señales de la licitación ([PUNTAJE.md](PUNTAJE.md)).

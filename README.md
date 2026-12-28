@@ -51,6 +51,18 @@ npm run descargar:djci                                          # declaraciones 
 npm run ingest:djci
 ```
 
+### OCR de los documentos de la DNCP
+
+Los CCO, actas, informes de evaluación y dictámenes de precios suelen ser escaneos sin texto. Requiere `sudo apt install poppler-utils tesseract-ocr tesseract-ocr-spa`.
+
+```bash
+npm run ocr -- data/raw/dncp/iruna    # una carpeta o un PDF; sin argumentos, todo data/raw/dncp
+```
+
+Al lado de cada PDF deja `<nombre>.txt` si ya tenía texto, o `<nombre>.ocr.txt` (texto por página) y `<nombre>.ocr.json` (renglones con la posición y la confianza de cada palabra) si era un escaneo. Lleva un manifiesto con el SHA-256 de cada PDF (`data/raw/dncp/ocr-manifiesto.json`) y no repite los que no cambiaron; `--forzar` los rehace. Tarda unos 4 segundos por página.
+
+Después del OCR, `npm run dictamenes -- [carpeta …]` lee las planillas de comparación de precios de los dictámenes de estimación de costos. Valida cada fila con su aritmética (promedio y total), deja `<nombre>.dictamen.json` y resume en `data/reportes/dictamenes.csv` en qué parte de las filas el precio referencial es exactamente el de una de las fuentes, y de qué presupuesto de la carpeta sale esa columna.
+
 Si se cargan nuevos años del OCDS, hay que volver a correr `ingest:sfp` e `ingest:djci`: los proveedores nuevos se cruzan con la nómina y se recalcula qué institución corresponde a qué entidad.
 
 ## Detectar señales de riesgo

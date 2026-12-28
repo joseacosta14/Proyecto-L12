@@ -92,6 +92,12 @@ El puntaje mejora de tres formas distintas, y cada fuente aporta a una o más de
 - [rindiendocuentas.gov.py/DatosAbiertos](https://rindiendocuentas.gov.py/DatosAbiertos): CSV y XLSX con diccionario. Traen proyectos de inversión (código SNIP, entidad ejecutora, costo total, avance financiero), proyectos por territorio, fuentes de financiamiento, presupuesto e indicadores del PGN.
 - **Qué habilita:** contexto para obras. Por ejemplo, un proyecto con avance financiero alto y una licitación ampliada varias veces, o la concentración de obras por municipio y proveedor. No trae proveedores ni RUC: se une a la DNCP por entidad y por nombre del proyecto, con cuidado.
 
+### DNCP: documentos escaneados (OCR)
+
+- El 64 % de los PDF bajados de la DNCP (388 de 605 al 2026-12-28) no tiene capa de texto. Ahí están los datos que el OCDS no trae: los precios por ítem de las ofertas perdedoras (CCO, informe de evaluación) y los presupuestos con que la UOC arma el precio de referencia (dictamen de estimación de costos).
+- `npm run ocr` (tesseract 5 en español, 300 dpi, `--psm 4`) los pasa a texto. Ver el [README](../README.md).
+- **Prueba con la 461292 (Nueva Toledo, 2026-12-28):** de la planilla de comparación de precios del dictamen se leyeron 27 de 32 filas. En 26 de ellas cierra la cuenta (el precio referencial es el promedio de los tres precios y el total es la cantidad por ese precio). Los 27 precios de CSE Ingeniería coinciden con el presupuesto original, que tiene texto. Errores vistos: un precio mal leído (56.000 por 26.100), "ID" leído como "1D", un total cortado ("3.164.00(") y 5 filas partidas en dos renglones. Conclusión: los dígitos se leen bien, pero cada fila hay que validarla con la aritmética del propio documento antes de usarla como evidencia, y siempre cotejar con el escaneo lo que vaya a un expediente.
+
 ## Fuentes sin acceso automático
 
 ### DNCP: sanciones
