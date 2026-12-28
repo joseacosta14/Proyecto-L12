@@ -167,7 +167,7 @@ Entran A7 (oferente único en llamado grande) y C5 (excepción a proveedor sin h
 |---|---|---|
 | Metrobús, 291192 (2015) | 2,4 (B5), puesto ~3.670 de 12.033 | 12,4 (A7 + B5), puesto 385 |
 | DINAC / Proyectos Global, 382262 (2020) | 1,2 (B7), puesto 2.718 de 9.117 | 11,2 (C5 + B7), puesto 285 |
-| Petropar / Solumedic, 382100 (2020) | 1,2 | 1,2: Solumedic tiene historial y B8 no ve sus precios |
+| Petropar / Solumedic, 382100 (2020) | 1,2 | 7,2 (C5 media + B7), puesto 977, con la variante "nuevo para la institución en emergencia" |
 
 Contra las sancionadas, A7 sale ×0,4 y C5 ×0,2. El AUC general no cambia (0,54). Se probó también tratar en B8 la "Unidad Medida Global" con cantidad > 1 como "Unidad". Daba +9 y −18 alertas de calidad dudosa, como un dron "global" de G. 817 millones, y no alcanzaba a la DINAC, porque el código de los tapabocas mezcla cajas y unidades (p75/p25 de 15). Se descartó.
 

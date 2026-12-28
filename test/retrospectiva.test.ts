@@ -63,6 +63,20 @@ test("C5: bajo 1.000 jornales no alerta", () => {
   assert.equal(alertaC5(filaC5({ monto: 50_000_000 })), null);
 });
 
+test("C5: con historial en el Estado pero nuevo para la institución, en emergencia → media, sin subir por la fecha", () => {
+  const a = alertaC5(filaC5({
+    ocid: "ocds-03ad3f-382100-1", institucion: "PETROPAR", razon_social: "SOLUMEDIC S.A.", ruc: "80023913-0",
+    titulo: "Adquisición de productos por emergencia sanitaria", monto: 359_700_000, fecha_registro: "2018-07-25",
+    ofertas_posteriores: 60,
+    historial: { ofertas_previas: 150, instituciones: [{ institucion: "MSPBS", n: 80 }, { institucion: "IPS", n: 40 }] },
+  }))!;
+  assert.equal(a.nivel, "media");
+  assert.ok(a.titulo.startsWith("Proveedor nuevo para la institución"));
+  assert.ok(a.motivos[0].includes("nunca le había ofertado a PETROPAR"));
+  assert.ok(a.motivos[0].includes("MSPBS (80)"));
+  assert.ok(!a.motivos.some((m) => m.includes("días antes del llamado")));
+});
+
 // --- Registro y puntaje -----------------------------------------------------
 
 test("A7 y C5 están registrados y comparten grupo con A2 y C1", () => {

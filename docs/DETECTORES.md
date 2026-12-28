@@ -335,9 +335,14 @@ El caso que la motiva es el llamado 382262 (DINAC, 2020-04): tapabocas por G. 11
 
 Los motivos dicen si fue la única oferente, si el llamado es de emergencia (por el título) y si la empresa volvió a ofertar.
 
-**Primera corrida:** 550 alertas (24 altas), unas 45 por año. **Contra las sancionadas** sale ×0,2.
+**Variante "nuevo para la institución"** (2026-12-28, después de la prueba retrospectiva de Petropar). La empresa sí tenía ofertas en el Estado, pero **ninguna en esta institución**, y gana una **excepción de emergencia**: el título dice emergencia, COVID, pandemia, contingencia o urgencia. El monto mínimo es el mismo. Siempre queda en nivel **medio**: un proveedor con historial puede ser el que tiene el bien disponible en la emergencia. Los motivos nombran las instituciones donde más ofertaba antes.
 
-**Límites:** los proveedores exclusivos y extranjeros legítimos también entran. La fecha de inscripción de la Abogacía puede ser la de una reinscripción. No ve a Petropar/Solumedic (382100): Solumedic ofertaba desde 2010.
+- El caso: Petropar, 382100 (2020-03). Solumedic, proveedor de equipos biomédicos de Salud (98 ofertas), IPS (47) y la UNA (34), nunca le había ofertado a Petropar. Le vende por excepción máscaras, bidones, pallets y agua tónica por G. 359,7 millones.
+- Suma 63 alertas. Muchas son kits de alimentos de municipios en 2020, obras por "urgencia impostergable" y compras de IPS.
+
+**Primera corrida:** 550 alertas (24 altas), unas 45 por año; 613 con la variante de la institución. **Contra las sancionadas** sale ×0,2.
+
+**Límites:** los proveedores exclusivos y extranjeros legítimos también entran. La fecha de inscripción de la Abogacía puede ser la de una reinscripción. Lo que hizo irregular la compra de Petropar (tapabocas vencidos, precio 1,5 veces el de Salud, agua tónica) no está en el OCDS: la variante solo ve que el proveedor era nuevo para la institución.
 
 Comparte el grupo `nuevo` con C1 en el puntaje.
 
