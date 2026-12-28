@@ -37,6 +37,7 @@ El puntaje se calcula al final de `npm run detect` (o con `npm run riesgo`) y qu
 | B8 Precio unitario sobre la mediana | 15 | | | Compara contra lo que pagaron otras instituciones por el mismo código, solo en bienes de precio homogéneo. Suma aparte de B4: coinciden en 7 licitaciones (Fase 11) |
 | B4 Sobre lo estimado | 12 | | | Muchas son estimados mal cargados |
 | B9 Pagado sobre lo contratado | 12 | | | Provisional (2026-12-28), igual que B4: no hay casos para calibrar. Puede ser una ampliación sin cargar o un pago imputado a otro llamado |
+| D6 Contacto de la convocante | 20 | | sí | Provisional (2026-12-28): sale de un solo caso (Iruña). Vínculo directo entre proveedor y convocante, como A1 entre competidores; pesa menos que A1 porque puede ser un error de carga |
 | A2 Oferente único recurrente | 10 | dominio | sí | En municipios chicos, a menudo no hay más oferentes |
 | C1 Proveedor nuevo | 10 | | sí | Sin fecha de constitución no hay nivel alto |
 | C4 Fuera de rubro | 8 | | sí | Rubro sin relación con su historial; puede ser una ampliación legítima del giro (Fase 11) |
@@ -145,6 +146,10 @@ Segundo caso. En 2024-03 la DNCP denunció una posible colusión en 14 licitacio
 - **Implementada en A4 el mismo día** (ver DETECTORES.md): 9 alertas nuevas, nivel medio. La de Blue Ocean → TSV sale el 2023-05-04, la fecha de adjudicación de la décima co-oferta: unos 10 meses antes de la denuncia. Sus 10 licitaciones pasan de 1,2 a entre 6,4 y 7,6 puntos, del puesto 2.300–2.900 al 779–1.475 de su año (9 % a 16 % superior). Entran en el radar, pero no arriba: es una sola alerta media repartida en 10 licitaciones. El par Paraguay Security–Alarmas y Monitoreo sigue sin alerta, porque Alarmas le ganó una vez.
 
 Los pesos no cambian. Detalle en `data/casos/grupo-jure/prueba-retrospectiva.md`.
+
+### D6, contacto de la convocante (2026-12-28)
+
+Entra D6 con 20 puntos, provisional y repartido (`diluye`): sale de un solo caso, Iruña. Afecta 293 licitaciones; la mediana de su puntaje es 12 y el máximo 45. Solo una de las 100 primeras tiene D6: no cambia el ranking alto. Las licitaciones de Wochner en Iruña pasan de 0 a entre 9,5 y 15,8 puntos.
 
 ## Reporte por licitación
 

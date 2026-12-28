@@ -56,6 +56,7 @@ export const PESOS: Record<string, PesoDetector> = {
   D2: { puntos: 20, familia: "D", grupo: "declaraciones" },
   D4: { puntos: 15, familia: "D", grupo: "declaraciones" },
   D5: { puntos: 25, familia: "D", grupo: "declaraciones" },
+  D6: { puntos: 20, familia: "D", diluye: true }, // provisional: sale de un solo caso (Iruña)
 };
 
 export const FACTOR_NIVEL: Record<Nivel, number> = core.FACTOR_NIVEL_COMUN;

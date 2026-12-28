@@ -11,6 +11,7 @@ import { alertaC1, fechaDesde, montoMinimo, PARAMETROS_C1, type FilaC1 } from ".
 import { alertaC2, type FilaC2 } from "../src/detectores/c2-concentracion.js";
 import { DETECTORES } from "../src/detectores/index.js";
 import { jornalVigente, mediana, topeModalidad } from "../src/detectores/umbrales.js";
+import { alertaD6, type FilaD6 } from "../src/detectores/d6-contacto-convocante.js";
 
 // --- Umbrales ---------------------------------------------------------------
 
@@ -35,7 +36,7 @@ test("umbrales: mediana", () => {
 test("todos los detectores tienen id único", () => {
   const ids = DETECTORES.map((d) => d.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual(ids, ["A1", "A2", "A3", "A4", "A5", "A6", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "C1", "C2", "C3", "C4", "D1", "D2", "D4", "D5"]);
+  assert.deepEqual(ids, ["A1", "A2", "A3", "A4", "A5", "A6", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "C1", "C2", "C3", "C4", "D1", "D2", "D4", "D5", "D6"]);
 });
 
 // --- B1 ---------------------------------------------------------------------
@@ -279,4 +280,54 @@ test("C2: nivel según la parte del gasto", () => {
   assert.equal(a.nivel, "alta");
   assert.equal(a.id, "C2:1234567-8@I1");
   assert.equal((a.evidencia.licitaciones as { ocid: string }[])[0].ocid, "b");
+});
+
+// --- D6 ---------------------------------------------------------------------
+
+const filaD6 = (over: Partial<FilaD6> = {}): FilaD6 => ({
+  elementId: "4:x:9", ruc: "6182015-6", razon_social: "PROVEEDOR X", tipo_persona: "fisica",
+  institucion_id: "M1", institucion: "Municipalidad de Y",
+  contactos: [{ tipo: "telefono", valor: "0986577055", empresas: 1, instituciones: 1, registros_institucion: 31, registros_total_institucion: 31 }],
+  licitaciones: [
+    { ocid: "ocds-1", titulo: "Obra 1", fecha_publicacion: "2024-09-02", gano: true, monto_adjudicado: 90_000_000 },
+    { ocid: "ocds-2", titulo: "Obra 2", fecha_publicacion: "2025-01-10", gano: false, monto_adjudicado: null },
+  ],
+  fuente: "DNCP OCDS", ...over,
+});
+
+test("D6: contacto de la UOC, específico, y ganó → alta; las que solo ofertó, media", () => {
+  const a = alertaD6(filaD6());
+  assert.equal(a.nivel, "alta");
+  assert.equal(a.id, "D6:6182015-6@M1");
+  assert.deepEqual(a.licitaciones, ["ocds-1", "ocds-2"]);
+  assert.deepEqual(a.nivel_licitacion, { "ocds-1": "alta", "ocds-2": "media" });
+  assert.ok(a.motivos[0].includes("teléfono 0986577055"));
+  assert.ok(a.motivos[1].includes("ganó 1"));
+});
+
+test("D6: solo ofertó → media", () => {
+  const a = alertaD6(filaD6({ licitaciones: [{ ocid: "ocds-2", titulo: null, fecha_publicacion: null, gano: false, monto_adjudicado: null }] }));
+  assert.equal(a.nivel, "media");
+  assert.ok(a.motivos[1].includes("sin ganar ninguna"));
+});
+
+test("D6: contacto que usan muchas empresas → baja aunque gane", () => {
+  const gestor = filaD6({ contactos: [{ tipo: "email", valor: "gestor@x.com", empresas: 12, instituciones: 1, registros_institucion: 10 }] });
+  assert.equal(alertaD6(gestor).nivel, "baja");
+  assert.ok(alertaD6(gestor).motivos.some((m) => m.includes("coincidencia débil")));
+});
+
+test("D6: contacto de un solo proveedor que figura en varias instituciones → sigue alta y lo dice", () => {
+  const asesor = filaD6({ contactos: [{ tipo: "telefono", valor: "0981690021", empresas: 1, instituciones: 3, registros_institucion: 8 }] });
+  const a = alertaD6(asesor);
+  assert.equal(a.nivel, "alta");
+  assert.ok(a.motivos.some((m) => m.includes("figura en 3 instituciones")));
+});
+
+test("D6: la institución dio el contacto en un solo registro → un nivel menos (probable error de carga)", () => {
+  const unaVez = filaD6({ contactos: [{ tipo: "telefono", valor: "0983531703", empresas: 1, instituciones: 1, registros_institucion: 1, registros_total_institucion: 120 }] });
+  const a = alertaD6(unaVez);
+  assert.equal(a.nivel, "media");
+  assert.ok(a.motivos.some((m) => m.includes("cargado por error")));
+  assert.ok(a.motivos[0].includes("lo dio en 1 de sus 120 registros"));
 });

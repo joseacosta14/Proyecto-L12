@@ -78,6 +78,7 @@ export const LEGITIMAS: Record<string, string> = {
   D1: "La persona pudo haber ganado antes de entrar a la función pública, o en una dependencia sin relación con su cargo.",
   D2: "Declarar un vínculo es cumplir la ley; el vínculo pudo terminar antes de la adjudicación o no darle influencia sobre la compra.",
   D4: "Un aumento de compras puede deberse a nuevas necesidades de la institución o a un presupuesto mayor.",
+  D6: "La institución pudo cargar sus propios datos al registrar al proveedor, o el proveedor dio el teléfono de un pariente o de un local compartido; en pueblos chicos un mismo número puede servir a varios.",
   D5: "El funcionario pudo excusarse de intervenir; el cruce con la empresa es por razón social y puede ser otra con el mismo nombre.",
 };
 

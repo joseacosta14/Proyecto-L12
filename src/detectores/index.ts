@@ -21,6 +21,7 @@ import { detectorD1 } from "./d1-funcionario-proveedor.js";
 import { detectorD2 } from "./d2-pep-vinculado.js";
 import { detectorD4 } from "./d4-cambio-de-poder.js";
 import { detectorD5 } from "./d5-declaracion-intereses.js";
+import { detectorD6 } from "./d6-contacto-convocante.js";
 import type { Detector } from "./tipos.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -28,7 +29,7 @@ export const DETECTORES: Detector<any>[] = [
   detectorA1, detectorA2, detectorA3, detectorA4, detectorA5, detectorA6,
   detectorB1, detectorB2, detectorB3, detectorB4, detectorB5, detectorB6, detectorB7, detectorB8, detectorB9,
   detectorC1, detectorC2, detectorC3, detectorC4,
-  detectorD1, detectorD2, detectorD4, detectorD5,
+  detectorD1, detectorD2, detectorD4, detectorD5, detectorD6,
 ];
 
 export * from "./tipos.js";

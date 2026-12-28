@@ -45,6 +45,7 @@ Fuente: [OCP Data Registry, publicación 63](https://data.open-contracting.org/e
 - **Agrupaciones:** `tipo_persona = 'consorcio'` incluye consorcios y coaseguros (detectados por nombre, aunque la DNCP los clasifique como S.A.). **Comparten email y dirección con sus miembros de forma legítima**: en la carga de 2026, 51 de los 88 pares de oferentes vinculados en una misma licitación involucran una agrupación. Los detectores deben separarlos.
 - **Contactos genéricos:** direcciones vacías o genéricas ("No aplica", "S/D", "Asunción") no crean nodo `:Direccion`. Los teléfonos con dígitos repetidos o de largo imposible se descartan. Los emails de relleno (`a@b.com`, `g@g.com`, `notiene@…`) también: en 2026 vinculaban personas físicas sin relación entre sí.
 - **`contactPoint.name`** se guarda como `Empresa.contacto_nombre` (pista), **no** como `:Persona`, porque no tiene documento.
+- **Contacto de la convocante** (desde el 2026-12-28): el teléfono y el email de la parte `buyer`/`procuringEntity` (casi siempre la UOC) se guardan como `(:Institucion)-[:USA_CONTACTO {ocids}]->(:Contacto)`, el mismo nodo que usan los proveedores. `ocids` son los registros en que la institución dio ese contacto: sirve para distinguir el contacto propio de uno cargado una sola vez. Lo usa D6; A1 y A5 no lo ven porque buscan otras relaciones.
 - **`:Persona`** solo se crea con documento: hoy, los titulares de RUC de persona física (`ES_TITULAR_DE`).
 
 ## Decisiones del ETL (Fase 5)

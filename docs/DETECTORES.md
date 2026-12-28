@@ -311,6 +311,34 @@ Si la persona figura como contratada y lo adjudicado es una consultoría o aseso
 - La nómina de cada entidad tiene meses faltantes. La evidencia dice cuándo falta la del mes de la adjudicación.
 - La ley de contrataciones prevé inhabilidades para funcionarios de la convocante, pero si un caso concreto está alcanzado depende del cargo y de las fechas: eso lo decide quien investiga.
 
+## D6 · Contacto de la convocante
+
+**Sujeto:** el proveedor en una institución. Hay una alerta por par proveedor–institución.
+
+**Patrón:** el proveedor figura en el OCDS con el mismo teléfono o email que la institución que convoca, casi siempre el de su UOC, y ofertó en sus licitaciones. Puede ser alguien de la institución que arma o gestiona las ofertas, o un proveedor que en los hechos es parte de ella. Salió del caso Iruña: un oferente que competía contra los dos contratistas que se turnaban las obras usaba el teléfono de la UOC. A1 y A5 no lo veían, porque solo comparan empresas entre sí.
+
+**Datos:** el contacto de la convocante sale de su parte en el OCDS (`buyer`/`procuringEntity`) y se guarda como `(:Institucion)-[:USA_CONTACTO {ocids}]->(:Contacto)`. Se carga con `npm run ingest -- <archivo> --solo contactos_institucion` (unos 3 minutos los 16 años). 461 de 470 instituciones tienen algún contacto.
+
+| Nivel | Regla |
+|---|---|
+| alta | Contacto **específico** y el proveedor ganó al menos una licitación de la institución |
+| media | Contacto específico y solo ofertó |
+| baja | Contacto genérico: lo usan más de 3 empresas (`maxEmpresas`) |
+| baja un nivel | La institución dio ese contacto en menos de 3 registros (`minRegistrosInstitucion`) |
+
+- **Muchas instituciones no lo debilitan.** Si un contacto lo usa un solo proveedor y varias instituciones, ese proveedor figura como contacto de varias convocantes (por ejemplo, un asesor externo de varias UOC). El motivo lo dice.
+- **Pocos registros sí.** En Itakyry, el teléfono es del proveedor desde 2019, y la municipalidad lo dio como propio en 1 de sus 630 registros: lo más probable es un error de carga. En Iruña, el número de la UOC figura en 94 de los 370 registros de la municipalidad (2017–2026).
+- En cada licitación cuenta el nivel de la alerta si la ganó, y uno menos si solo ofertó.
+- No cuentan las agrupaciones (consorcios) ni una empresa con el mismo RUC que la institución.
+
+**Primera corrida (2026-12-28, datos 2011–2026):** 69 alertas (40 altas, 12 medias, 17 bajas) en 293 licitaciones.
+- Iruña sale como se esperaba: Wochner, alta, ofertó en 8 licitaciones y ganó 5.
+- Casos para revisar: Santa Fe del Paraná (un hotmail que la municipalidad usó en 131 registros de 2010–2022; dos proveedores lo usan y ganan 17 de 18 y 14 de 17); Ever Walberto Florentín, cuyo teléfono y correo figuran en 3 y 4 municipalidades (en Dr. Raúl Peña, en 101 de 173 registros) y que gana en ellas, 10 de 10 en Minga Porá; la Cooperativa San Andrés en Karapai (30 de 30, Gs 3.789 M), que puede ser legítima si es la cooperativa de servicios públicos del pueblo.
+- Las 17 bajas son contactos que comparten muchas empresas: el correo de la UOC de ANEAES, con el que se registró a 10 evaluadores extranjeros, y un hotmail del INDERT que usan 7 proveedores.
+- Bajan a media por pocos registros: Karajallo en Itakyry (35 de 39 ganadas), Vergara en Caacupé y Mereles en Edelira (los tres, 1 registro de 2024).
+
+**Limitaciones:** el grafo no guarda en qué registros usó el proveedor el contacto, así que la coincidencia puede ser de años distintos (la institución lo usó en 2013–2014 y el proveedor en 2020). De quién es la línea solo lo puede decir la operadora o la institución.
+
 ## Grafo de co-ofertas (A3, A4, A6)
 
 Dos empresas quedan unidas si ofertaron juntas en al menos 2 licitaciones, con un peso igual a la cantidad de licitaciones compartidas (`src/detectores/coofertas.ts`). Solo cuentan las licitaciones con 2 a 10 oferentes: en una compra de medicamentos con 80 oferentes, ofertar junto no dice nada. Quedan fuera las agrupaciones y los llamados de consultores individuales, donde varias personas se postulan a cada uno y que se repitan entre ellas es lo esperable.

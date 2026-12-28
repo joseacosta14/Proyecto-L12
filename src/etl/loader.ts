@@ -61,6 +61,16 @@ const Q: Record<keyof GraphBatch, string> = {
     MERGE (e)-[r:COMPARTE_CONTACTO]->(c)
     SET r.fuente = $meta.fuente`,
 
+  // Mismo nodo :Contacto que el de los proveedores: así se ve cuando un oferente usa el teléfono o el
+  // correo de la convocante. Otra relación (USA_CONTACTO) para que A1 y A5 no cuenten a la institución.
+  contactos_institucion: `
+    UNWIND $rows AS row
+    MATCH (i:Institucion {id_dncp: row.id_dncp})
+    MERGE (c:Contacto {tipo: row.tipo, valor: row.valor})
+    ON CREATE SET c.fuente = $meta.fuente
+    MERGE (i)-[r:USA_CONTACTO]->(c)
+    SET r.ocids = apoc.coll.toSet(coalesce(r.ocids, []) + row.ocid), r.fuente = $meta.fuente`,
+
   licitaciones: `
     UNWIND $rows AS row
     MERGE (l:Licitacion {ocid: row.ocid})
@@ -161,7 +171,7 @@ const Q: Record<keyof GraphBatch, string> = {
 
 /** Orden de carga: primero los nodos que otros MATCH necesitan encontrar. */
 const ORDEN: (keyof GraphBatch)[] = [
-  "instituciones", "empresas", "titulares", "direcciones", "contactos",
+  "instituciones", "empresas", "titulares", "direcciones", "contactos", "contactos_institucion",
   "licitaciones", "ofertas", "adjudicaciones", "adjudicados", "items", "cobros",
 ];
 

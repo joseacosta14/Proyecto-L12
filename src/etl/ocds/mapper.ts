@@ -104,6 +104,8 @@ export function mapRelease(r: OcdsRelease): GraphBatch {
       ruc: normalizeRuc(ruc),
       codigo_pgn: codigoPgn(pgn?.id),
     });
+    for (const tel of normalizePhones(p.contactPoint?.telephone)) b.contactos_institucion.push({ tipo: "telefono", valor: tel, id_dncp: p.id, ocid });
+    for (const em of normalizeEmails(p.contactPoint?.email)) b.contactos_institucion.push({ tipo: "email", valor: em, id_dncp: p.id, ocid });
   }
 
   // --- Proveedores (oferentes y adjudicados) ---

@@ -57,7 +57,7 @@ Si se cargan nuevos años del OCDS, hay que volver a correr `ingest:sfp` e `inge
 
 ```bash
 npm run detect                    # todos los detectores
-npm run detect -- --solo B3,D1    # solo algunos (A1 a A6, B1 a B8, C1 a C4, D1, D2, D4, D5)
+npm run detect -- --solo B3,D1    # solo algunos (A1 a A6, B1 a B9, C1 a C4, D1, D2, D4, D5, D6)
 npm run detect -- --sin-guardar   # sin escribir (:Alerta) en el grafo
 ```
 

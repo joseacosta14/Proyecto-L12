@@ -28,6 +28,7 @@ const release = {
       id: "DNCP-SICP-CODE-317", name: "Institución de prueba", roles: ["buyer", "procuringEntity"],
       details: { level: "Entes Autónomos y Autárquicos", entityType: "Entidades Descentralizadas" },
       additionalIdentifiers: [{ id: "2026.23.18", scheme: "PY-PGN", legalName: "Servicio Nacional de Calidad y Sanidad Vegetal y de Semillas" }],
+      contactPoint: { name: "UOC", email: "uoc@inst.gov.py", telephone: "(021) 555-123" },
     },
     {
       id: "PY-RUC-80000001-1", name: "ALFA SA", roles: ["tenderer", "supplier"],
@@ -167,4 +168,11 @@ test("coaseguros se clasifican como agrupación aunque figuren como S.A.", () =>
   r.parties[1].identifier!.legalName = "COASEGURO ASEGURADORA YACYRETA S.A./LA CONSOLIDADA S.A. DE SEGUROS.-";
   const b = mapRelease(r);
   assert.equal(b.empresas.find((e) => e.ruc === "80000001-1")!.tipo_persona, "consorcio");
+});
+
+test("contactos de la institución convocante: mismos nodos de contacto, otra relación", () => {
+  const b = mapRelease(release);
+  assert.deepEqual(b.contactos_institucion.map((c) => [c.tipo, c.id_dncp]).sort(), [["email", "DNCP-SICP-CODE-317"], ["telefono", "DNCP-SICP-CODE-317"]]);
+  assert.ok(b.contactos_institucion.some((c) => c.valor === "uoc@inst.gov.py"));
+  assert.ok(!b.contactos.some((c) => c.valor === "uoc@inst.gov.py"), "no se mezclan con los de los proveedores");
 });

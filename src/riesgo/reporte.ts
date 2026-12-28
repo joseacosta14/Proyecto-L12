@@ -304,6 +304,7 @@ export const VERIFICAR: Record<string, string> = {
   D2: "D2: la declaración jurada y si la persona intervino en el llamado o tiene poder sobre la institución.",
   D4: "D4: las fechas del cargo frente a las adjudicaciones.",
   D5: "D5: si el funcionario se excusó del comité o de la decisión.",
+  D6: "D6: de quién es el teléfono o el correo (la operadora o la institución) y quién cargó los datos del proveedor en el registro de la DNCP.",
 };
 
 /** Nombre de archivo seguro para el reporte de una licitación. */

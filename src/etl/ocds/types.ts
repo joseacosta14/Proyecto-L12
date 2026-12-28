@@ -51,6 +51,15 @@ export interface ContactoRow {
   ruc: string;
 }
 
+/** Teléfono o email de una institución convocante (`contactPoint` de su parte en el OCDS, casi siempre la UOC). */
+export interface ContactoInstitucionRow {
+  tipo: "telefono" | "email";
+  valor: string;
+  id_dncp: string;
+  /** Registro en el que la institución dio este contacto: para saber si es suyo o lo usó una vez. */
+  ocid: string;
+}
+
 export interface LicitacionRow {
   ocid: string;
   id_llamado: string | null;
@@ -157,6 +166,7 @@ export interface GraphBatch {
   titulares: PersonaTitularRow[];
   direcciones: DireccionRow[];
   contactos: ContactoRow[];
+  contactos_institucion: ContactoInstitucionRow[];
   licitaciones: LicitacionRow[];
   ofertas: OfertaRow[];
   adjudicaciones: AdjudicacionRow[];
@@ -167,7 +177,7 @@ export interface GraphBatch {
 
 export function emptyBatch(): GraphBatch {
   return {
-    instituciones: [], empresas: [], titulares: [], direcciones: [], contactos: [],
+    instituciones: [], empresas: [], titulares: [], direcciones: [], contactos: [], contactos_institucion: [],
     licitaciones: [], ofertas: [], adjudicaciones: [], adjudicados: [], items: [], cobros: [],
   };
 }

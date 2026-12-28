@@ -86,6 +86,7 @@ El dominio AML (Fase 10) no tiene fuente pública: se carga desde la exportació
 | D3 | Donante adjudicado | Aportante de campaña cuya empresa gana contratos de autoridades del partido o candidato |
 | D4 | Cambio de poder | El patrón de adjudicaciones de un proveedor cambia cuando asume una autoridad vinculada |
 | D5 | Declaración jurada | Funcionario que declara participación en una empresa que contrata con el Estado |
+| D6 | Contacto de la convocante | Proveedor con el teléfono o el email de la institución en cuyas licitaciones oferta (✅ 2026-12-28) |
 
 ### L. Lavado de dinero (dominio AML, Fase 10)
 L1 estructuración de efectivo, L2 ciclo de fondos, L3 cuenta de paso, L4 perfil inconsistente, L5 datos compartidos, L6 PEP con fondos de terceros y L7 red cerrada de cuentas. Detalle en [AML.md](AML.md).
