@@ -62,7 +62,7 @@ Revisa:
 3. **Repetición:** si un mismo caso (un par de empresas en A1, una persona en D1) ocupa muchos puestos del ranking alto.
 4. **Sensibilidad:** cuántas de las primeras siguen arriba si se saca un detector.
 5. **Casos conocidos** (la calibración de verdad): dónde quedan en el ranking. Mide el percentil mediano de los positivos, qué parte cae en el 1 %, 5 % y 10 % más alto, y el AUC (la probabilidad de que un positivo tenga más puntaje que un negativo; sin negativos se compara contra el resto, que no está revisado, y es una cota inferior).
-6. **Sanciones de la DNCP**, cuando estén cargadas: las licitaciones que ganó la empresa en los 3 años antes de la sanción, evaluadas sin C3 (que usa las mismas sanciones).
+6. **Sanciones de la DNCP**: las licitaciones que ganó la empresa en los 3 años antes de la sanción, evaluadas sin C3 (que usa las mismas sanciones), contra el resto y contra las demás adjudicadas, en total y por tipo de sanción, con la razón de tasas de cada detector.
 
 Cada corrida deja su resultado en `data/calibracion/corridas/` (no se sube al repositorio).
 
@@ -102,6 +102,27 @@ Entraron B8 (15 puntos) y C4 (8 puntos). 8.627 licitaciones tienen puntaje (ante
 B8 sale junto a B7 en 126 licitaciones (lift 2,5): las compras grandes de insumos médicos tienen muchos ítems, más protestas y más ítems caros. Con B4 coincide solo en 7 (lift 1,1): miden cosas distintas, por eso no se agruparon.
 
 **Ranking agrupado por caso.** Cada licitación guarda `riesgo_caso`, el caso de la señal que más suma (el mismo par de empresas en A1, la misma persona en D1…). `GET /api/riesgo?agrupar=1` y la casilla «Una por caso» del visor (marcada por omisión) muestran solo la licitación de mayor puntaje de cada caso, con cuántas más lo comparten. Entre las 100 primeras había 34 casos distintos; agrupado, son 100, y en total hay 3.967 casos. Los pesos no cambian: la agrupación es para revisar, no para puntuar. Si un caso repetido debe pesar menos sigue siendo una pregunta para la calibración.
+
+### Contra las sanciones de la DNCP (2026-12-27, datos 2011–2026)
+
+Primera corrida con las 2.265 sanciones cargadas. Positivos: las 31.551 licitaciones que ganaron empresas sancionadas en los 3 años antes de la sanción, puntuadas sin C3. Desde esta corrida `calibrar` también las compara contra un control más justo: las 129.992 demás licitaciones con adjudicación fechada (las que no se adjudicaron no pueden tener un ganador sancionado).
+
+| Grupo | Licitaciones | AUC contra el resto | AUC contra las adjudicadas |
+|---|---|---|---|
+| Todas | 31.551 | 0,535 | 0,455 |
+| Inhabilitación | 18.120 | | 0,443 |
+| Amonestación | 18.995 | | 0,460 |
+
+**El puntaje no anticipa las sanciones.** Tampoco tenía por qué: casi todas las sanciones de la DNCP son por incumplimiento del contrato o por documentos falsos, no por colusión ni conflicto de interés, que es lo que buscan la mayoría de los detectores. Solo 3 de 2.265 motivos mencionan un acuerdo o concertación, y la mayoría de los motivos repiten la pena ("inhabilitación por tres meses"), no la causa. Una sanción es una etiqueta débil para este puntaje.
+
+Lo que sí dicen, detector por detector (cuántas veces más sale en las sancionadas que en las demás adjudicadas):
+
+- **B8 ×2,7, B7 ×1,9, A1 ×1,5.** Las empresas que después son sancionadas ganan más ítems caros, en licitaciones más protestadas y con más pares de oferentes vinculados. Se mantiene dentro de cada rubro y de cada tramo de monto: en bienes médicos, B8 sale en 10,4 % contra 3,4 %, B7 en 18,6 % contra 10,4 % y A1 en 2,2 % contra 0,2 %; en las de 1.000 millones o más, A1 sale en 2,3 % contra 0,5 %.
+- **A2 ×0,6** (la señal más frecuente: 30 % de las adjudicadas). Las sancionadas ganan menos sin competencia, también dentro de cada rubro y tramo de monto. Por eso el AUC contra las adjudicadas baja de 0,5. No es una razón para bajar A2: una licitación con un solo oferente no se relaciona con que el proveedor cumpla el contrato; quizás se sanciona más cuando hay competidores que reclaman.
+- **A3, A6, D1, C1 ×0,1**: casi no aparecen entre las sancionadas.
+- Los positivos se agrupan por empresa (1.398 empresas): una empresa grande con muchas adjudicaciones pesa más que una chica.
+
+**Los pesos no cambian.** La sanción no mide lo que mide el puntaje y la diferencia en B8 y B7 puede deberse a algo que no se controló (el tamaño de la empresa). Si se quisiera un puntaje de "riesgo de incumplimiento", B8 y B7 serían candidatos a pesar más en él, pero eso es otra pregunta. Para calibrar este puntaje siguen haciendo falta casos de colusión o conflicto de interés con fuente pública en `data/calibracion/casos.csv`, y la causa de cada sanción (el inciso de la ley que aplica la resolución), que la API no trae.
 
 ## Reporte por licitación
 

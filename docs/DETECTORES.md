@@ -534,7 +534,7 @@ Qué cambió y por qué:
 
 - Tabla de códigos de localidad: la ciudad `"1000"` en lugar de "Asunción" separa direcciones iguales (falso negativo en A1 y A5).
 - Calibrar los umbrales y los pesos del puntaje contra casos públicos conocidos (sanciones de la DNCP, causas judiciales): la herramienta está lista (`npm run calibrar`, [PUNTAJE.md](PUNTAJE.md)), faltan los casos.
-- C3: cargar las sanciones reales de la DNCP y comprobar su formato ([FUENTES.md](FUENTES.md)).
+- C3: la API no trae la resolución ni la causa de cada sanción (incumplimiento, falsedad, colusión): sin eso no se puede separar las sanciones que importan para el puntaje ([PUNTAJE.md](PUNTAJE.md)).
 - D1 para sociedades: necesita socios o representantes con cédula (registro de proveedores de la DNCP o Registro Público de Comercio). La Fase 7 cubre en parte a los funcionarios que declararon su vínculo con una sociedad (D5).
 - D3: aportes de campaña del TSJE.
 - D2: completar la lista de PEP con las autoridades electas del TSJE, para incluir a quienes no presentaron la DJCI.

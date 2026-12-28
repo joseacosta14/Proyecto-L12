@@ -19,7 +19,7 @@ import { closeDriver, getDriver } from "../src/db/driver.js";
 import { filasCsv } from "../src/etl/fuentes/csv.js";
 import { leerAlertasPorLicitacion } from "../src/riesgo/calculo.js";
 import {
-  coocurrencia, dominancia, evaluarCasos, ordenarRanking, parsearCasos, repeticion, sensibilidad, type EvaluacionCasos,
+  auc, coocurrencia, dominancia, evaluarCasos, ordenarRanking, parsearCasos, repeticion, sensibilidad, tasaPorDetector, type EvaluacionCasos,
 } from "../src/riesgo/calibracion.js";
 import { PESOS, pesosSin, puntuarTodas } from "../src/riesgo/puntaje.js";
 
@@ -116,24 +116,49 @@ async function main() {
     }
 
     // Sanciones de la DNCP como casos: licitaciones que la empresa ganó en los 3 años antes de la sanción.
-    // Se evalúa sin C3, que es el detector que usa las mismas sanciones.
+    // Se evalúa sin C3, que es el detector que usa las mismas sanciones. Además del AUC contra todo el
+    // resto, se compara contra un control más justo: las demás licitaciones con adjudicación fechada
+    // (las que no se adjudicaron no pueden tener un ganador sancionado).
     const s3 = driver.session({ defaultAccessMode: "READ" });
-    let sancionadas: { ocid: string; etiqueta: "positivo"; fuente: string }[];
+    let sancionadas: { ocid: string; etiqueta: "positivo"; fuente: string; tipo: string }[];
+    let adjudicadas: string[];
     try {
       const r = await s3.run(`
         MATCH (e:Empresa)-[:SANCIONADA]->(s:Sancion)
         MATCH (e)-[:ADJUDICADA_EN]->(a:Adjudicacion)<-[:TIENE_ADJUDICACION]-(l:Licitacion)
         WHERE a.fecha_adjudicacion IS NOT NULL AND date(a.fecha_adjudicacion) <= date(s.desde)
           AND date(a.fecha_adjudicacion) >= date(s.desde) - duration({years: 3})
-        RETURN DISTINCT l.ocid AS ocid, 'positivo' AS etiqueta, 'DNCP, sanción ' + coalesce(s.resolucion, s.id) AS fuente`);
+        RETURN DISTINCT l.ocid AS ocid, 'positivo' AS etiqueta, 'DNCP, sanción ' + coalesce(s.resolucion, s.id) AS fuente, s.tipo AS tipo`);
       sancionadas = r.records.map((x) => x.toObject() as (typeof sancionadas)[number]);
+      adjudicadas = (await s3.run(`
+        MATCH (l:Licitacion)-[:TIENE_ADJUDICACION]->(a:Adjudicacion) WHERE a.fecha_adjudicacion IS NOT NULL
+        RETURN DISTINCT l.ocid AS ocid`)).records.map((x) => x.get("ocid") as string);
     } finally {
       await s3.close();
     }
     if (sancionadas.length) {
-      const ev = evaluarCasos(puntuarTodas(porLicitacion, pesosSin(["C3", ...sin])), universo, sancionadas);
+      const sinC3 = puntuarTodas(porLicitacion, pesosSin(["C3", ...sin]));
+      const ev = evaluarCasos(sinC3, universo, sancionadas);
       mostrarEvaluacion("Empresas sancionadas por la DNCP (licitaciones ganadas en los 3 años previos, sin C3)", ev);
-      salida.sanciones = ev;
+
+      const pts = (o: string) => sinC3.get(o)?.puntaje ?? 0;
+      const grupos: Record<string, string[]> = { todas: [...new Set(sancionadas.map((x) => x.ocid))] };
+      for (const t of ["inhabilitacion", "amonestacion"]) grupos[t] = [...new Set(sancionadas.filter((x) => x.tipo === t).map((x) => x.ocid))];
+      const todas = new Set(grupos.todas);
+      const control = adjudicadas.filter((o) => !todas.has(o));
+      const porGrupo: Record<string, unknown> = {};
+      console.log(`
+  Contra las demás adjudicadas (${control.length} licitaciones), sin C3:`);
+      for (const [g, ocids] of Object.entries(grupos)) {
+        const a = auc(ocids.map(pts), control.map(pts));
+        const tasas = tasaPorDetector(porLicitacion, ocids, control, ["C3", ...sin]);
+        porGrupo[g] = { licitaciones: ocids.length, auc: a, tasas };
+        console.log(`  ${g.padEnd(15)} ${String(ocids.length).padStart(6)} licitaciones · AUC ${a?.toFixed(3) ?? "—"} · ` +
+          tasas.filter((t) => t.en_grupo + t.en_control >= 50 && t.razon !== null)
+            .map((t) => `${t.detector} ×${t.razon!.toFixed(1)}`).join(" "));
+      }
+      console.log("  (×N = el detector sale N veces más seguido que en el control; < 1, menos. Solo detectores con 50 licitaciones o más.)");
+      salida.sanciones = { ...ev, control: control.length, por_grupo: porGrupo };
     } else {
       console.log("\nNo hay sanciones de la DNCP cargadas (npm run ingest:sanciones): no se pueden usar como casos.");
     }

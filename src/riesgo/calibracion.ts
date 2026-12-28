@@ -225,3 +225,41 @@ export function parsearCasos(filas: Record<string, string>[]): { casos: CasoCono
   });
   return { casos, errores };
 }
+
+// --- Tasa por detector contra un grupo de control -------------------------------
+
+export interface TasaDetector {
+  detector: string;
+  /** Licitaciones del grupo con al menos una alerta del detector. */
+  en_grupo: number;
+  en_control: number;
+  tasa_grupo: number;
+  tasa_control: number;
+  /** tasa_grupo / tasa_control (null si el control no tiene ninguna). */
+  razon: number | null;
+}
+
+/**
+ * Para cada detector, qué parte de las licitaciones de un grupo (por ejemplo, las
+ * que ganaron empresas que después fueron sancionadas) tiene una alerta suya,
+ * comparada con un grupo de control (las demás adjudicadas). Una razón > 1 dice que
+ * el detector sale más en el grupo; no dice por qué.
+ */
+export function tasaPorDetector(porLicitacion: PorLicitacion, grupo: string[], control: string[], excluir: string[] = []): TasaDetector[] {
+  const contar = (ocids: string[]) => {
+    const c = new Map<string, number>();
+    for (const o of ocids) {
+      for (const d of new Set((porLicitacion.get(o) ?? []).map((a) => a.detector))) {
+        if (!excluir.includes(d)) c.set(d, (c.get(d) ?? 0) + 1);
+      }
+    }
+    return c;
+  };
+  const g = contar(grupo), k = contar(control);
+  return [...new Set([...g.keys(), ...k.keys()])].map((detector) => {
+    const en_grupo = g.get(detector) ?? 0, en_control = k.get(detector) ?? 0;
+    const tasa_grupo = grupo.length ? en_grupo / grupo.length : 0;
+    const tasa_control = control.length ? en_control / control.length : 0;
+    return { detector, en_grupo, en_control, tasa_grupo, tasa_control, razon: tasa_control > 0 ? tasa_grupo / tasa_control : null };
+  }).sort((a, b) => (b.razon ?? Infinity) - (a.razon ?? Infinity) || a.detector.localeCompare(b.detector));
+}

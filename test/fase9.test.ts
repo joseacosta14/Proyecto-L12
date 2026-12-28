@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { licitacionesAfectadas, nivelPorLicitacion, type Alerta } from "../src/detectores/tipos.js";
 import { alcance, pesosSin, puntuarLicitacion, puntuarTodas, type AlertaPuntuable } from "../src/riesgo/puntaje.js";
 import {
-  auc, coocurrencia, dominancia, evaluarCasos, ordenarRanking, parsearCasos, percentiles, repeticion, sensibilidad,
+  auc, coocurrencia, dominancia, evaluarCasos, ordenarRanking, parsearCasos, percentiles, repeticion, sensibilidad, tasaPorDetector,
 } from "../src/riesgo/calibracion.js";
 import { percentil, resumir } from "../src/riesgo/calculo.js";
 import { ocultarCedulas, reporteMarkdown, type ReporteLicitacion } from "../src/riesgo/reporte.js";
@@ -176,4 +176,18 @@ test("API: filtros del ranking y validación del ocid", () => {
   assert.equal(validarOcid("ocds-03ad3f-388443-1"), "ocds-03ad3f-388443-1");
   assert.throws(() => validarOcid("x y"), ErrorPeticion);
   assert.throws(() => validarOcid("../etc"), ErrorPeticion);
+});
+
+test("calibración: tasa de cada detector en un grupo contra un control", () => {
+  const por = new Map([
+    ["g1", [al("B8:g1", "B8"), al("C3:g1", "C3")]], ["g2", [al("B8:g2", "B8")]],
+    ["c1", [al("B8:c1", "B8")]], ["c2", [al("A2:c2", "A2")]], ["c3", []], ["c4", []],
+  ]);
+  const t = tasaPorDetector(por, ["g1", "g2"], ["c1", "c2", "c3", "c4"], ["C3"]);
+  const b8 = t.find((x) => x.detector === "B8")!;
+  assert.equal(b8.tasa_grupo, 1);
+  assert.equal(b8.tasa_control, 0.25);
+  assert.equal(b8.razon, 4);
+  assert.equal(t.find((x) => x.detector === "A2")!.razon, 0, "A2 no sale en el grupo");
+  assert.ok(!t.some((x) => x.detector === "C3"), "C3 se excluye");
 });
