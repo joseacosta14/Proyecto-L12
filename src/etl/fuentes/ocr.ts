@@ -125,3 +125,43 @@ export function montosEn(texto: string): number[] {
   }
   return out;
 }
+
+/** Escala de `pdftotext -bbox-layout` (puntos, 72 por pulgada) a la del OCR (300 dpi). */
+export const ESCALA_BBOX = 300 / 72;
+
+function desescapar(s: string): string {
+  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+}
+
+/**
+ * Renglones con la posición de cada palabra a partir de `pdftotext -bbox-layout` (PDF con capa de
+ * texto), en la misma escala que los del OCR para que sirvan los mismos lectores de tablas.
+ * Las palabras de un PDF nativo tienen confianza 100.
+ */
+export function renglonesBbox(xhtml: string): { pagina: number; renglones: Renglon[] }[] {
+  const out: { pagina: number; renglones: Renglon[] }[] = [];
+  const paginas = xhtml.split(/<page\b/).slice(1);
+  paginas.forEach((pg, k) => {
+    const renglones: Renglon[] = [];
+    let bloque = 0;
+    for (const b of pg.split(/<block\b/).slice(1)) {
+      bloque++;
+      let linea = 0;
+      for (const l of b.split(/<line\b/).slice(1)) {
+        linea++;
+        const palabras: Palabra[] = [];
+        for (const m of l.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)) {
+          const [x0, y0, x1, y1] = [m[1], m[2], m[3], m[4]].map((v) => Number(v) * ESCALA_BBOX);
+          const texto = desescapar(m[5]).trim();
+          if (texto) palabras.push({ texto, x: Math.round(x0), y: Math.round(y0), ancho: Math.round(x1 - x0), alto: Math.round(y1 - y0), confianza: 100 });
+        }
+        if (!palabras.length) continue;
+        palabras.sort((a, b) => a.x - b.x);
+        renglones.push({ pagina: k + 1, bloque, parrafo: 1, linea, palabras, texto: palabras.map((p) => p.texto).join(" "), confianza: 100 });
+      }
+    }
+    renglones.sort((a, b) => yMedio(a) - yMedio(b) || a.palabras[0].x - b.palabras[0].x);
+    out.push({ pagina: k + 1, renglones });
+  });
+  return out;
+}

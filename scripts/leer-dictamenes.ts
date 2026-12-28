@@ -13,20 +13,45 @@
  * y anota los RUC que citan ese presupuesto y las solicitudes dirigidas a esa fuente. El número de
  * llamado sale de la carpeta (x_461292 o 461292). `npm run ingest:dictamenes` lo lleva al grafo.
  */
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
+import { promisify } from "node:util";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { idLlamadoDeRuta, leerDictamen, nombreDePresupuesto, resumirDictamen, rucsEnTexto, type FilaDictamen } from "../src/etl/fuentes/dictamen.js";
-import { montosEn } from "../src/etl/fuentes/ocr.js";
+import { montosEn, renglonesBbox } from "../src/etl/fuentes/ocr.js";
+
+const ejecutar = promisify(execFile);
 
 const ES_DICTAMEN = /precios?\s+referencial|comparaci[oó]n\s+de\s+precios|estimaci[oó]n\s+de\s+costo/i;
 
-async function* archivos(dir: string): AsyncGenerator<string> {
+/**
+ * Documentos a leer: los escaneos con OCR (<nombre>.ocr.json y .ocr.txt) y los PDF con capa de texto
+ * (<nombre>.pdf y .txt, que deja `npm run ocr`). De estos se sacan las posiciones de las palabras con
+ * `pdftotext -bbox-layout`, en la escala del OCR.
+ */
+interface Documento { base: string; texto: string; pdf: string }
+
+async function* archivos(dir: string): AsyncGenerator<Documento> {
   for (const e of await readdir(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) yield* archivos(p);
-    else if (e.name.endsWith(".ocr.json")) yield p;
+    else if (e.name.endsWith(".ocr.json")) {
+      const base = p.replace(/\.ocr\.json$/, "");
+      if (existsSync(`${base}.ocr.txt`)) yield { base, texto: `${base}.ocr.txt`, pdf: `${base}.pdf` };
+    } else if (/\.pdf$/i.test(e.name)) {
+      const base = p.replace(/\.pdf$/i, "");
+      if (existsSync(`${base}.txt`) && !existsSync(`${base}.ocr.json`)) yield { base, texto: `${base}.txt`, pdf: p };
+    }
   }
+}
+
+async function posiciones(d: Documento): Promise<{ pdf: string; sha256?: string; paginas: ReturnType<typeof renglonesBbox> }> {
+  if (d.texto.endsWith(".ocr.txt")) return JSON.parse(await readFile(`${d.base}.ocr.json`, "utf8"));
+  const { stdout } = await ejecutar("pdftotext", ["-bbox-layout", d.pdf, "-"], { maxBuffer: 256 * 1024 * 1024 });
+  const sha256 = createHash("sha256").update(await readFile(d.pdf)).digest("hex");
+  return { pdf: d.pdf, sha256, paginas: renglonesBbox(stdout) };
 }
 
 /** Presupuestos de la carpeta: nombre → montos que aparecen en su texto y RUC que cita. */
@@ -84,10 +109,10 @@ async function main() {
   const lineas = ["archivo,filas,con_promedio_comprobado,columnas,columna_igual_al_referencial,filas_igual,filas_simetricas,fuente_de_esa_columna"];
   let leidos = 0;
   for (const raiz of rutas.length ? rutas : ["data/raw/dncp"]) {
-    for await (const json of archivos(raiz)) {
-      const base = json.replace(/\.ocr\.json$/, "");
-      if (!existsSync(`${base}.ocr.txt`) || !ES_DICTAMEN.test(await readFile(`${base}.ocr.txt`, "utf8"))) continue;
-      const doc = JSON.parse(await readFile(json, "utf8"));
+    for await (const d of archivos(raiz)) {
+      const { base } = d, json = `${base}.ocr.json`;
+      if (!ES_DICTAMEN.test(await readFile(d.texto, "utf8"))) continue;
+      const doc = await posiciones(d);
       const hermanos = await readdir(dirname(json));
       const ids = hermanos.flatMap((f) => /^ID\s*(\d{6})\.pdf$/i.exec(f)?.[1] ?? []).map(Number);
       const filas = leerDictamen(doc.paginas, ids);
@@ -107,9 +132,9 @@ async function main() {
       const c = r.referencialIgualAFuente.reduce((m, v, k, a) => (v > a[m] ? k : m), 0);
       const igual = r.referencialIgualAFuente[c] ?? 0, sim = r.simetricas[c] ?? 0;
       const fuente = fuentes[c] ? `${fuentes[c]!.nombre} (${pct(fuentes[c]!.parte * 100, 100)})` : "";
-      lineas.push([json, r.filas, r.validas, r.columnas ?? "", c + 1, igual, sim, `"${fuente}"`].join(","));
+      lineas.push([`"${d.pdf}"`, r.filas, r.validas, r.columnas ?? "", c + 1, igual, sim, `"${fuente}"`].join(","));
       const marca = r.validas >= minFilas && igual / r.validas >= 0.6 ? "  ← referencial = una fuente" : "";
-      console.log(`${json}\n  ${r.filas} filas · ${r.validas} con promedio comprobado (${pct(r.validas, r.filas)}) · ${r.columnas ?? "?"} fuentes · `
+      console.log(`${d.pdf}\n  ${r.filas} filas · ${r.validas} con promedio comprobado (${pct(r.validas, r.filas)}) · ${r.columnas ?? "?"} fuentes · `
         + `columna ${c + 1}: referencial igual en ${igual} (${pct(igual, r.validas)}), simétrica en ${sim}${fuente ? ` · ${fuente}` : ""}${marca}`);
     }
   }

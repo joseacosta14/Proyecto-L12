@@ -241,6 +241,14 @@ export const detectorB10: Detector<ParametrosB10> = {
   parametros: PARAMETROS_B10,
   async ejecutar(session: Session, p: ParametrosB10) {
     const r = await session.run(QUERY, { canceladas: ADJUDICACION_CANCELADA, minFilas: p.minFilas });
-    return r.records.flatMap((rec) => alertaB10(rec.toObject() as FilaB10, p) ?? []);
+    // Un llamado puede tener más de un documento con planilla (el dictamen y una copia en el informe del
+    // comité): queda una alerta por licitación, la del documento con más filas iguales al referencial.
+    const porLicitacion = new Map<string, Alerta>();
+    for (const rec of r.records) {
+      const a = alertaB10(rec.toObject() as FilaB10, p);
+      const prev = a && porLicitacion.get(a.id);
+      if (a && (!prev || (a.evidencia.filas_igual as number) > (prev.evidencia.filas_igual as number))) porLicitacion.set(a.id, a);
+    }
+    return [...porLicitacion.values()];
   },
 };

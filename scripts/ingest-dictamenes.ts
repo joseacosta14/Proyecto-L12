@@ -92,7 +92,8 @@ async function main() {
           sha256: d.sha256, archivo: ruta, pdf: d.pdf, id_llamado: d.id_llamado, filas: r.filas, validas: r.validas,
           columnas: r.columnas, igual: r.referencialIgualAFuente, simetricas: r.simetricas,
           nombres: Array.from({ length: r.columnas ?? 0 }, (_, c) => d.fuentes[c]?.nombre_fuente ?? d.fuentes[c]?.nombre ?? null).map((n) => n ?? ""),
-          cantidades: usables.map((f) => f.cantidad), referenciales: usables.map((f) => f.referencial),
+          cantidades: usables.map((f) => (Number.isFinite(f.cantidad) ? f.cantidad : 0)), // 0: planilla sin cantidad
+          referenciales: usables.map((f) => f.referencial),
           descripciones: usables.map((f) => f.descripcion),
           presupuestos: presupuestos.filter((p) => p.ruc), fuente,
         },

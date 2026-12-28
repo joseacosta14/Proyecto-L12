@@ -59,8 +59,10 @@ function yMedioPalabras(ps: Palabra[]): number {
 /** Valida una fila con su aritmética. Redondeos admitidos: 1 Gs en el promedio, 0,05 % en el total. */
 export function validarFila(cant: number, fuentes: number[], referencial: number, total: number): Pick<FilaDictamen, "estado" | "correccion"> {
   const media = fuentes.reduce((s, x) => s + x, 0) / fuentes.length;
-  const cierraProm = Math.abs(media - referencial) <= 1;
   const cierraTotal = Math.abs(cant * referencial - total) <= Math.max(2, total * 0.0005);
+  // Con una sola fuente, que esté a 1 Gs del referencial no prueba nada si el total no lo confirma
+  // (los años 2016, 2017 y 2018 de un cuadro de índices financieros cerraban así).
+  const cierraProm = Math.abs(media - referencial) <= 1 && (fuentes.length >= 2 || cierraTotal);
   if (cierraProm && cierraTotal) return { estado: "valida" };
   if (cierraProm) return { estado: "promedio" };
   if (cierraTotal && fuentes.length >= 2) {
@@ -119,10 +121,31 @@ function interpretar(cant: number, montos: number[]): Pick<FilaDictamen, "fuente
       }
     }
   }
+  // Si nada cierra, se prueban fuentes que no quedan pegadas al referencial: hay planillas con promedios
+  // parciales en el medio (ANDE: promedio de los oferentes y promedio de las licitaciones, y después el
+  // referencial, que es el promedio de todas las fuentes). Solo con 3 fuentes o más, para que un par de
+  // números no cierre por casualidad.
+  if (!mejor || (mejor as Lectura).estado === "invalida") {
+    for (const v of variantes) {
+      for (let r = v.length - 1; r >= Math.max(3, v.length - 3) && !mejor; r--) {
+        for (let fin = r - 1; fin >= 3 && !mejor; fin--) {
+          for (let k = Math.min(6, fin); k >= 3; k--) {
+            const fuentes = v.slice(fin - k, fin);
+            const media = fuentes.reduce((x, y) => x + y, 0) / fuentes.length;
+            if (Math.abs(media - v[r]) <= 1) { mejor = { fuentes, referencial: v[r], total: null, estado: "promedio" }; break; }
+          }
+        }
+      }
+    }
+  }
+  // Sin cantidad no hay total que confirme: con menos de 3 fuentes cierran por casualidad los cuadros de
+  // índices financieros de los informes de evaluación (capital 2.000.000.000 repetido, años seguidos).
+  if (mejor && !Number.isFinite(cant) && (mejor as Lectura).fuentes.length < 3) mejor = null;
   // Sin ninguna lectura útil, se informa la lectura por defecto.
   if (!mejor || (mejor as Lectura).estado === "invalida") {
     const fuentes = montos.slice(0, -2);
-    return { fuentes, referencial: montos.at(-2)!, total: montos.at(-1)!, ...validarFila(cant, fuentes, montos.at(-2)!, montos.at(-1)!) };
+    const v = validarFila(cant, fuentes, montos.at(-2)!, montos.at(-1)!);
+    return { fuentes, referencial: montos.at(-2)!, total: montos.at(-1)!, ...(!Number.isFinite(cant) && fuentes.length < 3 ? { estado: "invalida" as const } : v) };
   }
   return mejor;
 }
@@ -157,10 +180,19 @@ export function leerDictamen(paginas: { pagina: number; renglones: Renglon[] }[]
         grupo = g[0].replace(/\s+/g, " ").trim();
         continue;
       }
-      const iCant = ps.findIndex((p) => cantidad(p.texto) !== null);
+      let iCant = ps.findIndex((p) => cantidad(p.texto) !== null);
+      // Planillas sin columna de cantidad (ANDE): la fila empieza en la primera palabra con letras y los
+      // montos son lo que viene después. Se marca con cantidad NaN: el total no se puede comprobar.
+      let sinCantidad = false;
       if (iCant < 0) {
-        sueltos.push({ y: yMedioPalabras(ps), palabras: ps });
-        continue;
+        const iDesc = ps.findIndex((p) => /\p{L}{3,}/u.test(p.texto));
+        const montosFila = iDesc < 0 ? [] : ps.slice(iDesc + 1).filter((p) => (montoGs(limpiar(p.texto)) ?? 0) >= 1000);
+        if (montosFila.length < 3) {
+          sueltos.push({ y: yMedioPalabras(ps), palabras: ps });
+          continue;
+        }
+        iCant = ps.indexOf(montosFila[0]) - 1;
+        sinCantidad = true;
       }
       const montos: number[] = [];
       let trasId = false;
@@ -176,12 +208,13 @@ export function leerDictamen(paginas: { pagina: number; renglones: Renglon[] }[]
         trasId = false;
         montos.push(v);
       }
-      if (montos.length < 4) {
+      if (montos.length < (sinCantidad ? 3 : 4)) {
         sueltos.push({ y: yMedioPalabras(ps), palabras: ps });
         continue;
       }
-      const cant = cantidad(ps[iCant].texto)!;
-      const izquierda = ps.slice(0, iCant);
+      const cant = sinCantidad ? NaN : cantidad(ps[iCant].texto)!;
+      const corte = sinCantidad ? iCant + 1 : iCant; // sin cantidad, la descripción llega hasta el primer monto
+      const izquierda = ps.slice(0, corte);
       let iUnidad = -1;
       izquierda.forEach((p, i) => { if (UNIDAD.test(p.texto)) iUnidad = i; });
       const unidad = iUnidad >= 0 ? limpiar(izquierda[iUnidad].texto).toUpperCase() : null;
@@ -192,7 +225,7 @@ export function leerDictamen(paginas: { pagina: number; renglones: Renglon[] }[]
       const desc = resto.filter((_, i) => i !== (item !== null ? iItem : -1));
       items.push({
         y: yMedioPalabras(ps),
-        xCant: ps[iCant].x,
+        xCant: ps[corte].x,
         fila: { pagina, y: Math.round(yMedioPalabras(ps)), grupo, item, descripcion: desc.join(" "), unidad, cantidad: cant, ...interpretar(cant, montos) },
       });
     }

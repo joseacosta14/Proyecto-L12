@@ -19,6 +19,8 @@ test("Dictamen: una fila se valida con su aritmética", () => {
   assert.equal(validarFila(123, [25_000, 24_067, 25_933], 25_000, 3_000_000).estado, "promedio");
   assert.equal(validarFila(123, [25_000, 24_067, 25_933], 25_500, 3_136_500).estado, "total");
   assert.equal(validarFila(123, [1, 2, 3], 9, 9).estado, "invalida");
+  assert.equal(validarFila(NaN, [2016], 2017, 2018).estado, "invalida"); // años de un cuadro financiero
+  assert.equal(validarFila(10, [5_000], 5_000, 50_000).estado, "valida"); // una sola fuente, confirmada por el total
 });
 
 test("Dictamen: una sola fuente mal leída se despeja del promedio", () => {
