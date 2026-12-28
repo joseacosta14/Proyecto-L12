@@ -17,7 +17,9 @@ import { jornalVigente, mediana, topeModalidad } from "../src/detectores/umbrale
 test("umbrales: el tope sigue al jornal vigente en la fecha", () => {
   assert.equal(jornalVigente("2023-06-30"), 98_089);
   assert.equal(jornalVigente("2023-07-01T10:00:00-04:00"), 103_091);
-  assert.equal(jornalVigente("2020-01-01"), null);
+  assert.equal(jornalVigente("2020-01-01"), 84_340, "en 2020 no hubo reajuste");
+  assert.equal(topeModalidad("Contratación directa", "2018-08-29"), 162_504_000);
+  assert.equal(jornalVigente("2010-12-31"), null);
   // El máximo observado de Contratación directa 2023–2024 es 206.175.022 Gs.
   assert.equal(topeModalidad("Contratación directa", "2024-01-15"), 206_182_000);
   assert.equal(topeModalidad("Menor cuantía nacional", "2024-08-01"), 538_135_000);

@@ -62,9 +62,9 @@ La evidencia lista las empresas, cuántas licitaciones ganó cada una y hasta 10
 
 ## Topes de las modalidades (B3, C1)
 
-Los topes se expresan en jornales mínimos (`src/detectores/umbrales.ts`): Contratación directa 2.000, Menor cuantía nacional 5.000 y Concurso de ofertas 10.000. El jornal es el salario mínimo mensual dividido por 26, vigente desde julio de cada año (88.051 Gs desde 2021-07, 98.089 desde 2022-07, 103.091 desde 2023-07, 107.627 desde 2024-07 y 111.502 desde 2025-07).
+Los topes se expresan en jornales mínimos (`src/detectores/umbrales.ts`): Contratación directa 2.000, Menor cuantía nacional 5.000 y Concurso de ofertas 10.000. El jornal es el salario mínimo mensual dividido por 26, vigente desde julio de cada año (63.778 Gs desde 2011, 70.156 desde 2014-03, 75.558 desde 2016-12, 78.505 desde 2017-07, 81.252 desde 2018-07, 84.340 desde 2019-07, 88.051 desde 2021-07, 98.089 desde 2022-07, 103.091 desde 2023-07, 107.627 desde 2024-07 y 111.502 desde 2025-07).
 
-Se verificaron contra los datos: el estimado más alto de Contratación directa en 2023–2024 es 206.175.022 Gs, justo bajo el tope de 206.182.000, y solo 34 de 18.279 llamados de estas modalidades superan el tope calculado (casi todos son errores de carga evidentes). Hay que revisar la tabla cada julio.
+Se verificaron contra los datos: el estimado más alto de Contratación directa en 2023–2024 es 206.175.022 Gs, justo bajo el tope de 206.182.000, y solo 34 de 18.279 llamados de estas modalidades superan el tope calculado (casi todos son errores de carga evidentes). Hasta 2021 los jornales se dedujeron igual: los estimados de Contratación directa de cada período se apilan en 2.000 jornales exactos (por ejemplo, 168.680.000 Gs de 2019-07 a 2021-06, sin reajuste en 2020). Antes de esto, B3 y C1 no evaluaban nada anterior a julio de 2021. Hay que revisar la tabla cada julio.
 
 ## B1 · Plazo de ofertas corto
 
@@ -536,6 +536,8 @@ Qué cambió y por qué:
 - Calibrar los umbrales y los pesos del puntaje contra casos públicos conocidos (sanciones de la DNCP, causas judiciales): la herramienta está lista (`npm run calibrar`, [PUNTAJE.md](PUNTAJE.md)), faltan los casos.
 - C3: la API no trae la resolución ni la causa de cada sanción (incumplimiento, falsedad, colusión): sin eso no se puede separar las sanciones que importan para el puntaje ([PUNTAJE.md](PUNTAJE.md)).
 - D1 para sociedades: necesita socios o representantes con cédula (registro de proveedores de la DNCP o Registro Público de Comercio). La Fase 7 cubre en parte a los funcionarios que declararon su vínculo con una sociedad (D5).
+- D1: la relación `TRABAJA_EN` junta los cargos de todos los meses, y el motivo los muestra como si fueran del mes de la adjudicación. En Naranjal, un proveedor figuraba en 2024 como personal de obra y recién desde 2026-11 como concejal, pero la alerta decía "concejal municipal; personal de obra". Hay que guardar el cargo por mes.
+- B3: los títulos de obras por tramo difieren en el nombre del lugar ("empedrado tramo CV-10-026 10 de Mayo" y "empedrado tramo CV-10-011 Pacucua": similitud 0,45–0,5) y no se agrupan. Probar, con casos, si conviene comparar solo las palabras del objeto.
 - D3: aportes de campaña del TSJE.
 - D2: completar la lista de PEP con las autoridades electas del TSJE, para incluir a quienes no presentaron la DJCI.
 - A4 con montos ofertados (el "porcentaje fijo sobre el ganador"): necesita una fuente con los montos de las ofertas perdedoras.

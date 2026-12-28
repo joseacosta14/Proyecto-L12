@@ -9,6 +9,15 @@
 
 /** Jornal mínimo diario en guaraníes (salario mínimo mensual / 26), vigente desde cada fecha. */
 export const JORNAL_MINIMO: { desde: string; gs: number }[] = [
+  // 2011–2021: deducidos de los datos (los estimados de Contratación directa se apilan en
+  // 2.000 jornales: 127.556.000, 140.312.000, 151.116.000, 157.010.000, 162.504.000 y
+  // 168.680.000 Gs). El de 2011 rige desde el inicio de los datos; en 2020 no hubo reajuste.
+  { desde: "2011-01-01", gs: 63_778 },
+  { desde: "2014-03-01", gs: 70_156 },
+  { desde: "2016-12-01", gs: 75_558 },
+  { desde: "2017-07-01", gs: 78_505 },
+  { desde: "2018-07-01", gs: 81_252 },
+  { desde: "2019-07-01", gs: 84_340 },
   { desde: "2021-07-01", gs: 88_051 },
   { desde: "2022-07-01", gs: 98_089 },
   { desde: "2023-07-01", gs: 103_091 },
